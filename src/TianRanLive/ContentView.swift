@@ -4,17 +4,42 @@ import SwiftUI
 struct ContentView: View {
     @State private var settings = SharedStore.load()
     @State private var streamKey = ""
+    @State private var liveTitle = "天然直播"
+    @State private var privacy = YouTubePrivacy.unlisted
+    @State private var showLoginSetup = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("YouTube 直播") {
-                    SecureField("串流金鑰", text: $streamKey)
-                        .textContentType(.password)
-                        .autocorrectionDisabled()
-                    Text("串流金鑰只會存入 iOS Keychain，唔好分享畀其他人。")
+                Section("YouTube 帳號") {
+                    Button {
+                        showLoginSetup = true
+                    } label: {
+                        Label("登入 YouTube", systemImage: "play.rectangle.fill")
+                    }
+                    Text("登入後 App 會自動建立直播，唔使手動複製串流金鑰。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+
+                Section("直播設定") {
+                    TextField("直播標題", text: $liveTitle)
+                    Picker("公開程度", selection: $privacy) {
+                        ForEach(YouTubePrivacy.allCases) { item in
+                            Text(item.title).tag(item)
+                        }
+                    }
+                }
+
+                Section("進階後備") {
+                    DisclosureGroup("手動串流金鑰") {
+                        SecureField("串流金鑰", text: $streamKey)
+                            .textContentType(.password)
+                            .autocorrectionDisabled()
+                        Text("只喺唔用 YouTube 登入時先需要。金鑰只會存入 iOS Keychain。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section("畫面") {
@@ -65,6 +90,11 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("天然直播")
+            .alert("YouTube 登入設定中", isPresented: $showLoginSetup) {
+                Button("知道", role: .cancel) {}
+            } message: {
+                Text("下一步會接駁 Google 官方登入頁。App 唔會見到你嘅密碼。")
+            }
             .onChange(of: settings.orientation) { _, _ in save() }
             .onChange(of: settings.audioMode) { _, _ in save() }
             .onChange(of: settings.cameraOverlayEnabled) { _, _ in save() }

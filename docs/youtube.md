@@ -1,10 +1,12 @@
 # YouTube 直播設定
 
-## 第一版做法
-- 用戶喺 YouTube Studio／Live Control Room 建立直播，複製串流金鑰，貼入 App。
-- App 用 RTMPS 將螢幕畫面推去 YouTube；伺服器地址以 YouTube Live Control Room 顯示嘅 RTMPS URL 為準。
-- 串流金鑰只存喺 iOS Keychain，唔寫入程式碼、文件或截圖，介面預設遮住。
-- 第一版唔做 Google 登入同 YouTube API，減少審核同帳號授權複雜度；之後先考慮一鍵建立直播。
+## 第一版做法：YouTube 登入為主
+- 用戶㩒「登入 YouTube」，喺 Google 官方頁面登入同授權；App 唔會接觸用戶密碼。
+- App 用 YouTube Data API v3 建立直播同串流，自動取得 RTMPS 地址同串流金鑰，唔使用戶手動複製。
+- 用戶喺 App 設定直播標題同公開／不公開／私人，預設不公開，方便測試。
+- OAuth token 同自動取得嘅串流金鑰只存喺共享 iOS Keychain，唔寫入程式碼、文件或截圖。
+- 手動串流金鑰保留做進階後備，介面預設收起。
+- 正式啟用登入前，要建立 Google Cloud 專案、啟用 YouTube Data API v3、建立 iOS OAuth Client ID；公開畀其他用戶使用前可能要完成 Google OAuth 驗證同 YouTube API 合規審核。
 
 ## 建議編碼設定
 - 協定：RTMPS
@@ -17,12 +19,12 @@
 - 上傳網絡要預留約 20% 餘量，避免碼率貼近上傳上限造成窒格
 
 ## 用戶流程
-1. 喺 YouTube 建立直播，設定標題、公開／不公開／私人同縮圖。
-2. 複製串流金鑰貼入 App。
+1. 喺 App 登入 YouTube。
+2. 設定直播標題、公開／不公開／私人。
 3. 揀直式／橫式、畫質、咪高峰同 App 聲音。
-4. 按開始直播，經 iOS 系統廣播選擇器授權。
-5. 返去 YouTube Live Control Room 確認收到畫面，再正式開始公開直播。
-6. 停止時先停 App 推流，再喺 YouTube 結束直播。
+4. 按開始直播，App 自動建立 YouTube 直播，再經 iOS 系統廣播選擇器授權。
+5. App 確認 YouTube 收到畫面後正式開始直播。
+6. 停止時 App 同時停推流同結束 YouTube 直播。
 
 ## 安全提醒
 - 串流金鑰等同直播密碼，唔好傳畀其他人或貼喺公開地方。
