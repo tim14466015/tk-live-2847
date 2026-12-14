@@ -24,4 +24,4 @@
 ## 注意
 - Xcode Cloud 雖然包喺 Apple Developer Program 內，但首次設定 workflow 需要 Xcode，冇 Mac 時唔係最方便第一選擇。
 - 雲端編譯解決「起 App」問題；螢幕廣播同鏡頭小畫面仍然要用真 iPhone 經 TestFlight 測試。
-- Bundle ID 而家係範例 `com.example.tianranlive`，正式編譯前要換成用戶帳號下獨一無二嘅 Bundle ID，App Group 亦要同步更改。
+- Bundle ID 已定為 `com.tim14466015.tianranlive`，App Group 為 `group.com.tim14466015.tianranlive`。

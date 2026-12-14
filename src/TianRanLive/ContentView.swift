@@ -114,7 +114,7 @@ private struct BroadcastPickerView: UIViewRepresentable {
         let picker = RPSystemBroadcastPickerView(
             frame: CGRect(x: 0, y: 0, width: 240, height: 52)
         )
-        picker.preferredExtension = "com.example.tianranlive.broadcast"
+        picker.preferredExtension = "com.tim14466015.tianranlive.broadcast"
         picker.showsMicrophoneButton = true
         return picker
     }

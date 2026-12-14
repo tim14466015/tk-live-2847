@@ -35,10 +35,10 @@ targets:
       path: TianRanLive/TianRanLive.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.example.tianranlive
+          - group.com.tim14466015.tianranlive
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tianranlive
+        PRODUCT_BUNDLE_IDENTIFIER: com.tim14466015.tianranlive
     dependencies:
       - target: BroadcastExtension
         embed: true
@@ -60,7 +60,7 @@ targets:
       path: BroadcastExtension/BroadcastExtension.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.example.tianranlive
+          - group.com.tim14466015.tianranlive
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tianranlive.broadcast
+        PRODUCT_BUNDLE_IDENTIFIER: com.tim14466015.tianranlive.broadcast

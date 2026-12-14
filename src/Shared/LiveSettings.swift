@@ -33,7 +33,7 @@ struct LiveSettings: Codable {
 }
 
 enum SharedStore {
-    static let appGroup = "group.com.example.tianranlive"
+    static let appGroup = "group.com.tim14466015.tianranlive"
     private static let settingsKey = "liveSettings"
 
     static func save(_ settings: LiveSettings) {
