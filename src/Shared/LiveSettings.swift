@@ -32,9 +32,50 @@ struct LiveSettings: Codable {
     var microphoneVolume = 1.0
 }
 
+/// 一次性推流設定。免費簽署下共享 Keychain access group 會被簽署工具改寫，
+/// 故改用 App Group UserDefaults 傳遞，廣播結束即清除，唔長期保存金鑰。
+struct PendingStream: Codable {
+    var ingestURL: String
+    var streamName: String
+    var broadcastID: String?
+    var createdAt: Date
+}
+
+struct BroadcastStatus: Codable {
+    var state: String // prepared / live / paused / finished / error
+    var message: String?
+    var updatedAt: Date
+}
+
 enum SharedStore {
     static let appGroup = "group.com.tim14466015.tianranlive"
     private static let settingsKey = "liveSettings"
+    private static let pendingKey = "pendingStream"
+    private static let statusKey = "broadcastStatus"
+
+    static func savePending(_ pending: PendingStream) {
+        guard let data = try? JSONEncoder().encode(pending) else { return }
+        UserDefaults(suiteName: appGroup)?.set(data, forKey: pendingKey)
+    }
+
+    static func loadPending() -> PendingStream? {
+        guard let data = UserDefaults(suiteName: appGroup)?.data(forKey: pendingKey) else { return nil }
+        return try? JSONDecoder().decode(PendingStream.self, from: data)
+    }
+
+    static func clearPending() {
+        UserDefaults(suiteName: appGroup)?.removeObject(forKey: pendingKey)
+    }
+
+    static func saveStatus(_ status: BroadcastStatus) {
+        guard let data = try? JSONEncoder().encode(status) else { return }
+        UserDefaults(suiteName: appGroup)?.set(data, forKey: statusKey)
+    }
+
+    static func loadStatus() -> BroadcastStatus? {
+        guard let data = UserDefaults(suiteName: appGroup)?.data(forKey: statusKey) else { return nil }
+        return try? JSONDecoder().decode(BroadcastStatus.self, from: data)
+    }
 
     static func save(_ settings: LiveSettings) {
         guard let data = try? JSONEncoder().encode(settings) else { return }

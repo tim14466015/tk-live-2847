@@ -7,6 +7,10 @@ struct ContentView: View {
     @State private var liveTitle = "天然直播"
     @State private var privacy = YouTubePrivacy.unlisted
     @StateObject private var youtube = YouTubeAccountService()
+    @State private var liveState = "未準備"
+    @State private var isPreparing = false
+    @State private var prepareError: String?
+    @State private var preparedBroadcastID: String?
 
     var body: some View {
         NavigationStack {
@@ -53,7 +57,7 @@ struct ContentView: View {
                         SecureField("串流金鑰", text: $streamKey)
                             .textContentType(.password)
                             .autocorrectionDisabled()
-                        Text("只喺唔用 YouTube 登入時先需要。金鑰只會存入 iOS Keychain。")
+                        Text("只喺唔用 YouTube 登入時先需要。金鑰只作一次性推流，唔會長期保存。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -98,15 +102,39 @@ struct ContentView: View {
                     }
                 }
 
-                Section {
+                Section("開始直播") {
+                    LabeledContent("狀態", value: liveState)
+                    if let prepareError {
+                        Text(prepareError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                    Button {
+                        Task { await prepareLive() }
+                    } label: {
+                        Label(isPreparing ? "準備中…" : "準備直播", systemImage: "dot.radiowaves.left.and.right")
+                    }
+                    .disabled(isPreparing || (!youtube.isSignedIn && streamKey.isEmpty))
                     BroadcastPickerView()
                         .frame(height: 52)
-                    Text("㩒上面按鈕後，揀「天然直播」並開始廣播。")
+                    Text("先㩒「準備直播」，再㩒上面按鈕揀「天然直播」開始廣播。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    if preparedBroadcastID != nil {
+                        Button("結束直播", role: .destructive) {
+                            Task { await endLive() }
+                        }
+                    }
                 }
             }
             .navigationTitle("天然直播")
+            .task {
+                await youtube.restoreSession()
+                refreshStatus()
+            }
+            .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
+                refreshStatus()
+            }
             .onChange(of: settings.orientation) { _, _ in save() }
             .onChange(of: settings.audioMode) { _, _ in save() }
             .onChange(of: settings.cameraOverlayEnabled) { _, _ in save() }
@@ -118,6 +146,62 @@ struct ContentView: View {
 
     private func save() {
         SharedStore.save(settings)
+    }
+
+    private func prepareLive() async {
+        isPreparing = true
+        prepareError = nil
+        save()
+        do {
+            let pending: PendingStream
+            if youtube.isSignedIn {
+                pending = try await youtube.createLive(title: liveTitle, privacy: privacy)
+            } else {
+                pending = PendingStream(
+                    ingestURL: "rtmps://a.rtmps.youtube.com/live2",
+                    streamName: streamKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                    broadcastID: nil,
+                    createdAt: Date())
+            }
+            SharedStore.savePending(pending)
+            preparedBroadcastID = pending.broadcastID
+            liveState = "已準備，可以開始廣播"
+            SharedStore.saveStatus(BroadcastStatus(state: "prepared", message: nil, updatedAt: Date()))
+        } catch {
+            prepareError = (error as? LocalizedError)?.errorDescription ?? "準備直播失敗，請再試一次。"
+            liveState = "錯誤"
+        }
+        isPreparing = false
+    }
+
+    private func endLive() async {
+        if let preparedBroadcastID {
+            await youtube.completeLive(broadcastID: preparedBroadcastID)
+        }
+        SharedStore.clearPending()
+        preparedBroadcastID = nil
+        liveState = "已結束"
+    }
+
+    private func refreshStatus() {
+        guard let status = SharedStore.loadStatus() else { return }
+        switch status.state {
+        case "prepared": if liveState == "未準備" { liveState = "已準備，可以開始廣播" }
+        case "live": liveState = "直播中"
+        case "paused": liveState = "已暫停"
+        case "finished":
+            if liveState == "直播中" || liveState == "已暫停" {
+                liveState = "已結束"
+                if let preparedBroadcastID {
+                    Task {
+                        await youtube.completeLive(broadcastID: preparedBroadcastID)
+                        self.preparedBroadcastID = nil
+                    }
+                }
+            }
+        case "error": liveState = status.message ?? "錯誤"
+        default: break
+        }
     }
 }
 

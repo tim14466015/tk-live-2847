@@ -85,6 +85,7 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
         channelTitle = nil
         KeychainStore.delete(account: "youtube-refresh-token")
         KeychainStore.delete(account: "youtube-access-token")
+        KeychainStore.delete(account: "youtube-token-expiry")
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
@@ -92,6 +93,166 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
             .first(where: \.isKeyWindow) ?? ASPresentationAnchor()
+    }
+
+
+    /// App 啟動時用 refresh token 恢復登入狀態。
+    func restoreSession() async {
+        guard channelTitle == nil, KeychainStore.read(account: "youtube-refresh-token") != nil else { return }
+        do {
+            let token = try await validAccessToken()
+            try await loadChannel(accessToken: token)
+        } catch {
+            // 恢復失敗唔顯示錯誤，用戶可手動再登入。
+        }
+    }
+
+    private func saveToken(_ token: TokenResponse) {
+        KeychainStore.save(token.accessToken, account: "youtube-access-token")
+        let expiry = Date().addingTimeInterval(TimeInterval(token.expiresIn ?? 3600))
+        KeychainStore.save(String(expiry.timeIntervalSince1970), account: "youtube-token-expiry")
+        if let refreshToken = token.refreshToken {
+            KeychainStore.save(refreshToken, account: "youtube-refresh-token")
+        }
+    }
+
+    func validAccessToken() async throws -> String {
+        if let token = KeychainStore.read(account: "youtube-access-token"),
+           let expiryText = KeychainStore.read(account: "youtube-token-expiry"),
+           let expiry = Double(expiryText),
+           Date(timeIntervalSince1970: expiry) > Date().addingTimeInterval(60) {
+            return token
+        }
+        guard let refreshToken = KeychainStore.read(account: "youtube-refresh-token") else {
+            throw LiveError.notSignedIn
+        }
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        let body = [
+            "client_id": clientID,
+            "refresh_token": refreshToken,
+            "grant_type": "refresh_token"
+        ]
+        request.httpBody = body
+            .map { "\(Self.formEncode($0.key))=\(Self.formEncode($0.value))" }
+            .joined(separator: "&")
+            .data(using: .utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let token = try? JSONDecoder().decode(TokenResponse.self, from: data) else {
+            throw LiveError.tokenExpired
+        }
+        saveToken(token)
+        return token.accessToken
+    }
+
+    enum LiveError: LocalizedError {
+        case notSignedIn
+        case tokenExpired
+        case api(String)
+        var errorDescription: String? {
+            switch self {
+            case .notSignedIn: return "請先登入 YouTube。"
+            case .tokenExpired: return "YouTube 登入已過期，請重新登入。"
+            case .api(let message): return message
+            }
+        }
+    }
+
+    /// 自動建立直播 + 串流並綁定，回傳一次性推流設定。
+    func createLive(title: String, privacy: YouTubePrivacy) async throws -> PendingStream {
+        let token = try await validAccessToken()
+        let formatter = ISO8601DateFormatter()
+        let broadcastBody: [String: Any] = [
+            "snippet": [
+                "title": title.isEmpty ? "天然直播" : title,
+                "scheduledStartTime": formatter.string(from: Date())
+            ],
+            "status": [
+                "privacyStatus": privacy.rawValue,
+                "selfDeclaredMadeForKids": false
+            ],
+            "contentDetails": [
+                "enableAutoStart": true,
+                "enableAutoStop": true,
+                "enableDvr": true
+            ]
+        ]
+        let broadcast = try await apiRequest(
+            path: "liveBroadcasts", query: ["part": "snippet,status,contentDetails"],
+            method: "POST", body: broadcastBody, token: token)
+        guard let broadcastID = broadcast["id"] as? String else {
+            throw LiveError.api("建立直播失敗，請確認頻道已啟用直播功能。")
+        }
+        let streamBody: [String: Any] = [
+            "snippet": ["title": "天然直播串流"],
+            "cdn": [
+                "ingestionType": "rtmp",
+                "resolution": "720p",
+                "frameRate": "30fps"
+            ]
+        ]
+        let stream = try await apiRequest(
+            path: "liveStreams", query: ["part": "snippet,cdn"],
+            method: "POST", body: streamBody, token: token)
+        guard let streamID = stream["id"] as? String,
+              let cdn = stream["cdn"] as? [String: Any],
+              let ingestion = cdn["ingestionInfo"] as? [String: Any],
+              let address = ingestion["ingestionAddress"] as? String,
+              let streamName = ingestion["streamName"] as? String else {
+            throw LiveError.api("建立串流失敗，請稍後再試。")
+        }
+        _ = try await apiRequest(
+            path: "liveBroadcasts/bind",
+            query: ["part": "id,contentDetails", "id": broadcastID, "streamId": streamID],
+            method: "POST", body: nil, token: token)
+        return PendingStream(
+            ingestURL: Self.rtmpsAddress(address),
+            streamName: streamName,
+            broadcastID: broadcastID,
+            createdAt: Date())
+    }
+
+    /// 將直播轉去 complete。enableAutoStop 開啟時 YouTube 多數會自動結束，
+    /// 呢度再補一刀確保結束；失敗唔阻礙用戶。
+    func completeLive(broadcastID: String) async {
+        guard let token = try? await validAccessToken() else { return }
+        _ = try? await apiRequest(
+            path: "liveBroadcasts/transition",
+            query: ["part": "status", "broadcastStatus": "complete", "id": broadcastID],
+            method: "POST", body: nil, token: token)
+    }
+
+    private static func rtmpsAddress(_ address: String) -> String {
+        // YouTube 回傳 rtmp://a.rtmp.youtube.com/live2，轉 RTMPS 安全連線。
+        address
+            .replacingOccurrences(of: "rtmp://a.rtmp.youtube.com", with: "rtmps://a.rtmps.youtube.com")
+            .replacingOccurrences(of: "rtmp://b.rtmp.youtube.com", with: "rtmps://b.rtmps.youtube.com")
+    }
+
+    private func apiRequest(path: String, query: [String: String], method: String,
+                            body: [String: Any]?, token: String) async throws -> [String: Any] {
+        var components = URLComponents(string: "https://www.googleapis.com/youtube/v3/\(path)")!
+        components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard (200..<300).contains(status) else {
+            let apiError = (json["error"] as? [String: Any])?["message"] as? String
+            if status == 403 {
+                throw LiveError.api("YouTube 拒絕建立直播：\(apiError ?? "請確認頻道已啟用直播（首次啟用可能要等 24 小時）。")")
+            }
+            throw LiveError.api("YouTube 錯誤（\(status)）：\(apiError ?? "請稍後再試。")")
+        }
+        return json
     }
 
     private func exchangeCode(_ code: String) async {
@@ -116,7 +277,7 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
                 throw URLError(.badServerResponse)
             }
             let token = try JSONDecoder().decode(TokenResponse.self, from: data)
-            KeychainStore.save(token.accessToken, account: "youtube-access-token")
+            saveToken(token)
             if let refreshToken = token.refreshToken {
                 KeychainStore.save(refreshToken, account: "youtube-refresh-token")
             }
@@ -145,9 +306,11 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
     private struct TokenResponse: Decodable {
         let accessToken: String
         let refreshToken: String?
+        let expiresIn: Int?
         enum CodingKeys: String, CodingKey {
             case accessToken = "access_token"
             case refreshToken = "refresh_token"
+            case expiresIn = "expires_in"
         }
     }
 
@@ -192,6 +355,20 @@ enum KeychainStore {
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
         ]
         SecItemAdd(query as CFDictionary, nil)
+    }
+
+    static func read(account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     static func delete(account: String) {
