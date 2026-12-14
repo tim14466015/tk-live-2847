@@ -6,16 +6,33 @@ struct ContentView: View {
     @State private var streamKey = ""
     @State private var liveTitle = "天然直播"
     @State private var privacy = YouTubePrivacy.unlisted
-    @State private var showLoginSetup = false
+    @StateObject private var youtube = YouTubeAccountService()
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("YouTube 帳號") {
-                    Button {
-                        showLoginSetup = true
-                    } label: {
-                        Label("登入 YouTube", systemImage: "play.rectangle.fill")
+                    if let channelTitle = youtube.channelTitle {
+                        Label(channelTitle, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Button("登出", role: .destructive) {
+                            youtube.signOut()
+                        }
+                    } else {
+                        Button {
+                            youtube.signIn()
+                        } label: {
+                            Label(
+                                youtube.isSigningIn ? "登入中…" : "登入 YouTube",
+                                systemImage: "play.rectangle.fill"
+                            )
+                        }
+                        .disabled(youtube.isSigningIn)
+                    }
+                    if let errorMessage = youtube.errorMessage {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
                     }
                     Text("登入後 App 會自動建立直播，唔使手動複製串流金鑰。")
                         .font(.footnote)
@@ -90,11 +107,6 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("天然直播")
-            .alert("YouTube 登入設定中", isPresented: $showLoginSetup) {
-                Button("知道", role: .cancel) {}
-            } message: {
-                Text("下一步會接駁 Google 官方登入頁。App 唔會見到你嘅密碼。")
-            }
             .onChange(of: settings.orientation) { _, _ in save() }
             .onChange(of: settings.audioMode) { _, _ in save() }
             .onChange(of: settings.cameraOverlayEnabled) { _, _ in save() }

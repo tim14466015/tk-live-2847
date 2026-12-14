@@ -22,6 +22,10 @@ targets:
         NSCameraUsageDescription: 天然直播會用前置鏡頭顯示直播小畫面。
         NSMicrophoneUsageDescription: 天然直播會用咪高峰收錄你的聲音作直播。
         UILaunchStoryboardName: ""
+        CFBundleURLTypes:
+          - CFBundleURLName: com.tim14466015.tianranlive.oauth
+            CFBundleURLSchemes:
+              - com.googleusercontent.apps.161603061103-n80fsgf23aop97kottr07r0mkompm0rm
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
