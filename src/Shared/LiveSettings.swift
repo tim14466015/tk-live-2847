@@ -1,6 +1,6 @@
 import Foundation
 
-enum LiveOrientation: String, CaseIterable, Identifiable {
+enum LiveOrientation: String, Codable, CaseIterable, Identifiable {
     case portrait
     case landscape
 
@@ -8,7 +8,7 @@ enum LiveOrientation: String, CaseIterable, Identifiable {
     var title: String { self == .portrait ? "直式" : "橫式" }
 }
 
-enum AudioMode: String, CaseIterable, Identifiable {
+enum AudioMode: String, Codable, CaseIterable, Identifiable {
     case both
     case appOnly
     case microphoneOnly
