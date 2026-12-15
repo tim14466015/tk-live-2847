@@ -42,6 +42,14 @@ struct PendingStream: Codable {
     var createdAt: Date
 }
 
+/// 快速靜音狀態，獨立檔案存放，唔加落 LiveSettings，
+/// 避免舊版已存設定缺新 key 解碼失敗。主 App 寫、廣播擴充即時讀。
+struct MuteState: Codable, Equatable {
+    var microphoneMuted = false
+    var appAudioMuted = false
+    var allMuted: Bool { microphoneMuted && appAudioMuted }
+}
+
 struct BroadcastStatus: Codable {
     var state: String // prepared / live / paused / finished / error
     var message: String?
@@ -56,6 +64,7 @@ enum SharedStore {
     private static let settingsFile = "liveSettings.json"
     private static let pendingFile = "pendingStream.json"
     private static let statusFile = "broadcastStatus.json"
+    private static let muteFile = "muteState.json"
 
     /// 解析主 App 同 Extension 都會得出同一個結果嘅實際 App Group：
     /// 1. Info.plist ALTAppGroups（側載工具記錄嘅實際授予名）
@@ -167,5 +176,13 @@ enum SharedStore {
 
     static func load() -> LiveSettings {
         read(LiveSettings.self, from: settingsFile) ?? LiveSettings()
+    }
+
+    static func saveMuteState(_ state: MuteState) {
+        write(state, to: muteFile)
+    }
+
+    static func loadMuteState() -> MuteState {
+        read(MuteState.self, from: muteFile) ?? MuteState()
     }
 }

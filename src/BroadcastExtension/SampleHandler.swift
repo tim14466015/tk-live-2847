@@ -13,9 +13,13 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     private var stream: RTMPStream?
     private var isPaused = false
     private var reconnectAttempts = 0
+    private var muteState = MuteState()
+    private var lastMuteCheck = Date.distantPast
+    private let muteLock = NSLock()
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         settings = SharedStore.load()
+        muteState = SharedStore.loadMuteState()
         guard let pending = SharedStore.loadPending() else {
             finishBroadcastWithError(NSError(
                 domain: "TianRanLive", code: 1,
@@ -38,14 +42,7 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         videoMixerSettings.mode = .passthrough
         await mixer.setVideoMixerSettings(videoMixerSettings)
 
-        var audioMixerSettings = AudioMixerSettings(sampleRate: 44100, channels: 2, mainTrack: 0)
-        audioMixerSettings.tracks[0] = AudioMixerTrackSettings(
-            volume: Float(settings.microphoneVolume),
-            isMuted: settings.audioMode == .appOnly)
-        audioMixerSettings.tracks[1] = AudioMixerTrackSettings(
-            volume: Float(settings.appAudioVolume),
-            isMuted: settings.audioMode == .microphoneOnly)
-        await mixer.setAudioMixerSettings(audioMixerSettings)
+        await mixer.setAudioMixerSettings(makeAudioMixerSettings(muteState: muteState))
 
         var videoSettings = await stream.videoSettings
         videoSettings.videoSize = settings.orientation == .portrait
@@ -74,6 +71,39 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         } catch {
             await reconnect(pending: pending)
         }
+    }
+
+    /// 音軌 0 = 咪高峰，音軌 1 = App 聲音。收音模式同快速靜音任一成立就靜音，
+    /// 音量保留用戶設定。用 mixer 靜音而唔係掉棄 sample，靜音期間仍有音訊幀送出。
+    private func makeAudioMixerSettings(muteState: MuteState) -> AudioMixerSettings {
+        var audioMixerSettings = AudioMixerSettings(sampleRate: 44100, channels: 2, mainTrack: 0)
+        audioMixerSettings.tracks[0] = AudioMixerTrackSettings(
+            volume: Float(settings.microphoneVolume),
+            isMuted: settings.audioMode == .appOnly || muteState.microphoneMuted)
+        audioMixerSettings.tracks[1] = AudioMixerTrackSettings(
+            volume: Float(settings.appAudioVolume),
+            isMuted: settings.audioMode == .microphoneOnly || muteState.appAudioMuted)
+        return audioMixerSettings
+    }
+
+    /// 直播中每約 0.4 秒檢查共享靜音狀態，有變即套用到 mixer，唔使停直播。
+    private func pollMuteState(mixer: MediaMixer) {
+        let now = Date()
+        muteLock.lock()
+        guard now.timeIntervalSince(lastMuteCheck) >= 0.4 else {
+            muteLock.unlock()
+            return
+        }
+        lastMuteCheck = now
+        let newState = SharedStore.loadMuteState()
+        guard newState != muteState else {
+            muteLock.unlock()
+            return
+        }
+        muteState = newState
+        muteLock.unlock()
+        let audioMixerSettings = makeAudioMixerSettings(muteState: newState)
+        Task { await mixer.setAudioMixerSettings(audioMixerSettings) }
     }
 
     /// 斷線基本重連：最多 3 次；再失敗就結束廣播並顯示錯誤。
@@ -111,6 +141,8 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     }
 
     override func broadcastFinished() {
+        // 下一場直播由開聲開始，唔好帶住今場嘅靜音狀態。
+        SharedStore.saveMuteState(MuteState())
         SharedStore.clearPending()
         SharedStore.saveStatus(BroadcastStatus(state: "finished", message: nil, updatedAt: Date()))
         let mixer = self.mixer
@@ -131,6 +163,7 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         with sampleBufferType: RPSampleBufferType
     ) {
         guard !isPaused, let mixer else { return }
+        pollMuteState(mixer: mixer)
         switch sampleBufferType {
         case .video:
             Task { await mixer.append(sampleBuffer) }

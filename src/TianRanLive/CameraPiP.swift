@@ -12,6 +12,8 @@ final class CameraPiPManager: NSObject, ObservableObject {
     @Published var isRunning = false
     @Published var isPiPActive = false
     @Published var errorMessage: String?
+    /// 全部靜音狀態，同底部浮動聲音 bar 同步；PiP 暫停掣即係全部靜音開關。
+    @Published var isAllMuted = SharedStore.loadMuteState().allMuted
 
     let displayView = SampleBufferDisplayView()
 
@@ -48,6 +50,20 @@ final class CameraPiPManager: NSObject, ObservableObject {
         }
         isRunning = false
         isPiPActive = false
+    }
+
+    /// 寫入共享靜音狀態，廣播擴充會喺直播中即時套用。
+    func setAllMuted(_ muted: Bool) {
+        var state = SharedStore.loadMuteState()
+        state.microphoneMuted = muted
+        state.appAudioMuted = muted
+        SharedStore.saveMuteState(state)
+        Task { @MainActor in isAllMuted = muted }
+    }
+
+    /// 底部浮動聲音 bar 改咗狀態時同步返嚟，令 PiP 暫停掣顯示一致。
+    func syncMuteState(_ state: MuteState) {
+        Task { @MainActor in isAllMuted = state.allMuted }
     }
 
     func startPiP() {
@@ -139,7 +155,11 @@ extension CameraPiPManager: AVPictureInPictureSampleBufferPlaybackDelegate {
     func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,
         setPlaying playing: Bool
-    ) {}
+    ) {
+        // 切去其他 App 時冇得加自訂浮動掣，借 PiP 暫停掣做全部靜音開關：
+        // 暫停 = 全部靜音，播放 = 開返聲。鏡頭畫面本身唔受影響。
+        setAllMuted(!playing)
+    }
 
     func pictureInPictureControllerTimeRangeForPlayback(
         _ pictureInPictureController: AVPictureInPictureController
@@ -149,7 +169,9 @@ extension CameraPiPManager: AVPictureInPictureSampleBufferPlaybackDelegate {
 
     func pictureInPictureControllerIsPlaybackPaused(
         _ pictureInPictureController: AVPictureInPictureController
-    ) -> Bool { false }
+    ) -> Bool {
+        SharedStore.loadMuteState().allMuted
+    }
 
     func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,

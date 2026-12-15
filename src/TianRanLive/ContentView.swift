@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var settings = SharedStore.load()
+    @State private var muteState = SharedStore.loadMuteState()
     @State private var streamKey = ""
     @State private var liveTitle = "天然直播"
     @State private var privacy = YouTubePrivacy.unlisted
@@ -129,6 +130,10 @@ struct ContentView: View {
                             Slider(value: $settings.microphoneVolume, in: 0...1)
                         }
                     }
+
+                    Text("直播中可以用畫面底部浮動聲音 bar 一㩒靜音，即時生效，唔使停直播。切去其他 App 時，㩒鏡頭小窗嘅暫停掣等於全部靜音，㩒播放開返聲。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("開始直播") {
@@ -162,6 +167,9 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("天然直播")
+            .safeAreaInset(edge: .bottom) {
+                muteBar
+            }
             .task {
                 await youtube.restoreSession()
                 refreshStatus()
@@ -187,6 +195,76 @@ struct ContentView: View {
             .onChange(of: settings.appAudioVolume) { _, _ in save() }
             .onChange(of: settings.microphoneVolume) { _, _ in save() }
         }
+    }
+
+    /// 底部浮動聲音 bar：永遠黐喺畫面底，直播中一㩒即時靜音／開聲。
+    private var muteBar: some View {
+        HStack(spacing: 10) {
+            muteButton(
+                title: "全部靜音",
+                systemImage: muteState.allMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                isMuted: muteState.allMuted
+            ) {
+                var newState = muteState
+                let target = !muteState.allMuted
+                newState.microphoneMuted = target
+                newState.appAudioMuted = target
+                applyMuteState(newState)
+            }
+            muteButton(
+                title: "咪靜音",
+                systemImage: muteState.microphoneMuted ? "mic.slash.fill" : "mic.fill",
+                isMuted: muteState.microphoneMuted
+            ) {
+                var newState = muteState
+                newState.microphoneMuted.toggle()
+                applyMuteState(newState)
+            }
+            muteButton(
+                title: "App聲靜音",
+                systemImage: muteState.appAudioMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                isMuted: muteState.appAudioMuted
+            ) {
+                var newState = muteState
+                newState.appAudioMuted.toggle()
+                applyMuteState(newState)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial)
+    }
+
+    private func muteButton(
+        title: String,
+        systemImage: String,
+        isMuted: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.title3)
+                Text(title)
+                    .font(.caption)
+                    .fontWeight(.semibold)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .foregroundStyle(isMuted ? Color.white : Color.primary)
+            .background(
+                isMuted ? Color.red : Color.secondary.opacity(0.15),
+                in: RoundedRectangle(cornerRadius: 10)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isMuted ? "\(title)，已靜音，㩒一下開返聲" : "\(title)，㩒一下靜音")
+    }
+
+    private func applyMuteState(_ newState: MuteState) {
+        muteState = newState
+        SharedStore.saveMuteState(newState)
+        camera.syncMuteState(newState)
     }
 
     private func save() {
@@ -239,6 +317,12 @@ struct ContentView: View {
     }
 
     private func refreshStatus() {
+        // PiP 暫停掣或者廣播結束重置咗靜音狀態時，同步返底部 bar。
+        let storedMuteState = SharedStore.loadMuteState()
+        if storedMuteState != muteState {
+            muteState = storedMuteState
+            camera.syncMuteState(storedMuteState)
+        }
         // App 被殺後重開都攞得返未完嘅 broadcast，繼續確認 go-live。
         if preparedBroadcastID == nil, let pending = SharedStore.loadPending() {
             preparedBroadcastID = pending.broadcastID
