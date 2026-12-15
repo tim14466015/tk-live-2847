@@ -30,6 +30,23 @@ jobs:
         working-directory: src
         run: |
           xcodebuild -project TianRanLive.xcodeproj -scheme TianRanLive -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Ad-hoc sign with entitlements
+        working-directory: src
+        run: |
+          APP=build/Build/Products/Release-iphoneos/TianRanLive.app
+          for appex in "$APP"/PlugIns/*.appex; do
+            codesign --force --sign - --entitlements BroadcastExtension/BroadcastExtension.entitlements "$appex"
+          done
+          if [ -d "$APP/Frameworks" ]; then
+            for fw in "$APP"/Frameworks/*; do
+              codesign --force --sign - "$fw" || true
+            done
+          fi
+          codesign --force --sign - --entitlements TianRanLive/TianRanLive.entitlements "$APP"
+          echo "--- app entitlements ---"
+          codesign -d --entitlements - "$APP"
+          echo "--- appex entitlements ---"
+          codesign -d --entitlements - "$APP"/PlugIns/*.appex
       - name: Package unsigned IPA
         working-directory: src
         run: |
