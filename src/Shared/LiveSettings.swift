@@ -48,47 +48,123 @@ struct BroadcastStatus: Codable {
 }
 
 enum SharedStore {
-    static let appGroup = "group.com.tim14466015.tianranlive"
-    private static let settingsKey = "liveSettings"
-    private static let pendingKey = "pendingStream"
-    private static let statusKey = "broadcastStatus"
+    /// 專案宣告嘅 App Group。側載工具（AltStore/SideStore/iLoader 類）重簽時
+    /// 會將實際授予嘅 group 改成「宣告名.TEAMID」，並喺 Info.plist 寫 ALTAppGroups；
+    /// 所以唔可以寫死呢個名，要喺 runtime 解析實際授予邊個。
+    static let declaredAppGroup = "group.com.tim14466015.tianranlive"
+    private static let settingsFile = "liveSettings.json"
+    private static let pendingFile = "pendingStream.json"
+    private static let statusFile = "broadcastStatus.json"
 
-    static func savePending(_ pending: PendingStream) {
-        guard let data = try? JSONEncoder().encode(pending) else { return }
-        UserDefaults(suiteName: appGroup)?.set(data, forKey: pendingKey)
+    /// 解析主 App 同 Extension 都會得出同一個結果嘅實際 App Group：
+    /// 1. Info.plist ALTAppGroups（側載工具記錄嘅實際授予名）
+    /// 2. embedded.mobileprovision 入面 Entitlements 授予嘅 application-groups
+    /// 3. 宣告名 + bundle ID 尾綴（重簽後 bundle ID 會加 .TEAMID）
+    /// 4. 宣告名本身（正常簽署）
+    /// 每個候選都要 containerURL 真係存在先採用。
+    static var resolvedAppGroup: String? {
+        for candidate in appGroupCandidates() {
+            if FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: candidate) != nil {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private static func appGroupCandidates() -> [String] {
+        var candidates: [String] = []
+        func add(_ value: String?) {
+            guard let value, !value.isEmpty, !candidates.contains(value) else { return }
+            candidates.append(value)
+        }
+        if let altGroups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+            altGroups.forEach(add)
+        }
+        profileAppGroups().forEach(add)
+        if let bundleID = Bundle.main.bundleIdentifier,
+           let suffix = bundleID.split(separator: ".").last,
+           suffix.count >= 8,
+           !declaredAppGroup.hasSuffix(String(suffix)) {
+            add(declaredAppGroup + "." + suffix)
+        }
+        add(declaredAppGroup)
+        return candidates
+    }
+
+    /// embedded.mobileprovision 係 CMS 簽名 blob，入面有明文 XML plist；
+    /// 抽出 plist 讀 Entitlements 授予嘅 application-groups。
+    private static func profileAppGroups() -> [String] {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .isoLatin1),
+              let start = text.range(of: "<?xml"),
+              let end = text.range(of: "</plist>"),
+              let plistData = String(text[start.lowerBound..<end.upperBound]).data(using: .utf8),
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String]
+        else { return [] }
+        return groups
+    }
+
+    private static func containerURL() -> URL? {
+        guard let group = resolvedAppGroup else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+    }
+
+    @discardableResult
+    private static func write<T: Encodable>(_ value: T, to file: String) -> Bool {
+        guard let dir = containerURL(),
+              let data = try? JSONEncoder().encode(value) else { return false }
+        do {
+            try data.write(
+                to: dir.appendingPathComponent(file),
+                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func read<T: Decodable>(_ type: T.Type, from file: String) -> T? {
+        guard let dir = containerURL(),
+              let data = try? Data(contentsOf: dir.appendingPathComponent(file)) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    /// 寫入後即刻讀回驗證；讀唔回就回 false，唔好假裝已準備。
+    @discardableResult
+    static func savePending(_ pending: PendingStream) -> Bool {
+        guard write(pending, to: pendingFile),
+              let readBack = loadPending() else { return false }
+        return readBack.streamName == pending.streamName
+            && readBack.ingestURL == pending.ingestURL
     }
 
     static func loadPending() -> PendingStream? {
-        guard let data = UserDefaults(suiteName: appGroup)?.data(forKey: pendingKey) else { return nil }
-        return try? JSONDecoder().decode(PendingStream.self, from: data)
+        read(PendingStream.self, from: pendingFile)
     }
 
     static func clearPending() {
-        UserDefaults(suiteName: appGroup)?.removeObject(forKey: pendingKey)
+        guard let dir = containerURL() else { return }
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent(pendingFile))
     }
 
     static func saveStatus(_ status: BroadcastStatus) {
-        guard let data = try? JSONEncoder().encode(status) else { return }
-        UserDefaults(suiteName: appGroup)?.set(data, forKey: statusKey)
+        write(status, to: statusFile)
     }
 
     static func loadStatus() -> BroadcastStatus? {
-        guard let data = UserDefaults(suiteName: appGroup)?.data(forKey: statusKey) else { return nil }
-        return try? JSONDecoder().decode(BroadcastStatus.self, from: data)
+        read(BroadcastStatus.self, from: statusFile)
     }
 
     static func save(_ settings: LiveSettings) {
-        guard let data = try? JSONEncoder().encode(settings) else { return }
-        UserDefaults(suiteName: appGroup)?.set(data, forKey: settingsKey)
+        write(settings, to: settingsFile)
     }
 
     static func load() -> LiveSettings {
-        guard
-            let data = UserDefaults(suiteName: appGroup)?.data(forKey: settingsKey),
-            let settings = try? JSONDecoder().decode(LiveSettings.self, from: data)
-        else {
-            return LiveSettings()
-        }
-        return settings
+        read(LiveSettings.self, from: settingsFile) ?? LiveSettings()
     }
 }

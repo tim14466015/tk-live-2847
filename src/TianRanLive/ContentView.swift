@@ -163,7 +163,10 @@ struct ContentView: View {
                     broadcastID: nil,
                     createdAt: Date())
             }
-            SharedStore.savePending(pending)
+            guard SharedStore.savePending(pending) else {
+                throw NSError(domain: "TianRanLive", code: 3, userInfo: [
+                    NSLocalizedDescriptionKey: "寫唔入共享容器，廣播擴充讀唔到推流設定。請刪走舊版，再用 iLoader 重新安裝新版後再試。"])
+            }
             preparedBroadcastID = pending.broadcastID
             liveState = "已準備，可以開始廣播"
             SharedStore.saveStatus(BroadcastStatus(state: "prepared", message: nil, updatedAt: Date()))
