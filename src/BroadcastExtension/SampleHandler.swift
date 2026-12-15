@@ -60,7 +60,7 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
 
         var audioSettings = await stream.audioSettings
         audioSettings.bitRate = 128 * 1000
-        audioSettings.sampleRate = 44100
+        // sampleRate 係 HaishinKit 嘅 let 常數，唔可以改；mixer 已設 44100。
         try? await stream.setAudioSettings(audioSettings)
 
         await stream.setVideoInputBufferCounts(5)
