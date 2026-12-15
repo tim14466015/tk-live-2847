@@ -174,6 +174,10 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
                 "selfDeclaredMadeForKids": false
             ],
             "contentDetails": [
+                // 關閉 monitor stream：開住時 broadcast 要先入 testing
+                // （只有台主睇到）先可以去 live，觀眾會睇唔到畫面。
+                // 關閉後可直接 transition 去 live，autoStart 亦可直接開播。
+                "monitorStream": ["enableMonitorStream": false],
                 "enableAutoStart": true,
                 "enableAutoStop": true,
                 "enableDvr": true
@@ -211,7 +215,65 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
             ingestURL: Self.rtmpsAddress(address),
             streamName: streamName,
             broadcastID: broadcastID,
+            streamID: streamID,
             createdAt: Date())
+    }
+
+    enum GoLiveResult {
+        case live
+        case waiting(String)
+        case failed(String)
+    }
+
+    /// 主動確保 broadcast 真正去到 live（觀眾睇到），唔只靠 enableAutoStart。
+    /// 冪等：已 live / liveStarting 唔重複 transition；stream 未 active 就等下次再試。
+    /// 失敗只回報訊息，唔會中斷推流。
+    func ensureLive(broadcastID: String, streamID: String?) async -> GoLiveResult {
+        do {
+            let token = try await validAccessToken()
+            let broadcast = try await apiRequest(
+                path: "liveBroadcasts",
+                query: ["part": "status,contentDetails", "id": broadcastID],
+                method: "GET", body: nil, token: token)
+            guard let item = (broadcast["items"] as? [[String: Any]])?.first else {
+                return .failed("YouTube 搵唔到呢場直播，請重新準備直播。")
+            }
+            let lifeCycle = (item["status"] as? [String: Any])?["lifeCycleStatus"] as? String ?? ""
+            switch lifeCycle {
+            case "live":
+                return .live
+            case "liveStarting", "testStarting":
+                return .waiting("YouTube 正在開啟直播，稍等幾秒…")
+            case "complete", "revoked":
+                return .failed("呢場直播已結束，請重新準備直播。")
+            case "ready", "testing":
+                break
+            default:
+                return .waiting("YouTube 直播準備中（\(lifeCycle)），稍等幾秒…")
+            }
+            let boundStreamID = streamID
+                ?? (item["contentDetails"] as? [String: Any])?["boundStreamId"] as? String
+            guard let boundStreamID else {
+                return .waiting("等待 YouTube 綁定串流…")
+            }
+            let stream = try await apiRequest(
+                path: "liveStreams",
+                query: ["part": "status", "id": boundStreamID],
+                method: "GET", body: nil, token: token)
+            let streamStatus = ((stream["items"] as? [[String: Any]])?.first?["status"]
+                as? [String: Any])?["streamStatus"] as? String ?? ""
+            guard streamStatus == "active" else {
+                return .waiting("已推流，等待 YouTube 收到畫面…")
+            }
+            _ = try await apiRequest(
+                path: "liveBroadcasts/transition",
+                query: ["part": "status", "broadcastStatus": "live", "id": broadcastID],
+                method: "POST", body: nil, token: token)
+            return .waiting("已要求 YouTube 公開直播，確認中…")
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? "未能確認 YouTube 公開狀態，會自動再試。"
+            return .waiting(message + "（推流不受影響，會自動再試）")
+        }
     }
 
     /// 將直播轉去 complete。enableAutoStop 開啟時 YouTube 多數會自動結束，
@@ -248,7 +310,7 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
         guard (200..<300).contains(status) else {
             let apiError = (json["error"] as? [String: Any])?["message"] as? String
             if status == 403 {
-                throw LiveError.api("YouTube 拒絕建立直播：\(apiError ?? "請確認頻道已啟用直播（首次啟用可能要等 24 小時）。")")
+                throw LiveError.api("YouTube 拒絕請求：\(apiError ?? "請確認頻道已啟用直播（首次啟用可能要等 24 小時）。")")
             }
             throw LiveError.api("YouTube 錯誤（\(status)）：\(apiError ?? "請稍後再試。")")
         }

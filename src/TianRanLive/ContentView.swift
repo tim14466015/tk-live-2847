@@ -12,6 +12,12 @@ struct ContentView: View {
     @State private var isPreparing = false
     @State private var prepareError: String?
     @State private var preparedBroadcastID: String?
+    @State private var preparedStreamID: String?
+    @State private var goLiveConfirmed = false
+    @State private var goLiveMessage: String?
+    @State private var isEnsuringLive = false
+    @State private var lastGoLiveAttempt: Date?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -132,6 +138,11 @@ struct ContentView: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                    if let goLiveMessage {
+                        Text(goLiveMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
                     Button {
                         Task { await prepareLive() }
                     } label: {
@@ -158,6 +169,13 @@ struct ContentView: View {
             }
             .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
                 refreshStatus()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // 切去其他 App 時主 App 會被系統暫停，返嚟即刻補做 go-live 確認。
+                if phase == .active {
+                    lastGoLiveAttempt = nil
+                    refreshStatus()
+                }
             }
             .onChange(of: settings.orientation) { _, _ in save() }
             .onChange(of: settings.audioMode) { _, _ in save() }
@@ -195,6 +213,10 @@ struct ContentView: View {
                     NSLocalizedDescriptionKey: "寫唔入共享容器，廣播擴充讀唔到推流設定。請刪走舊版，再用 iLoader 重新安裝新版後再試。"])
             }
             preparedBroadcastID = pending.broadcastID
+            preparedStreamID = pending.streamID
+            goLiveConfirmed = false
+            goLiveMessage = nil
+            lastGoLiveAttempt = nil
             liveState = "已準備，可以開始廣播"
             SharedStore.saveStatus(BroadcastStatus(state: "prepared", message: nil, updatedAt: Date()))
         } catch {
@@ -210,27 +232,67 @@ struct ContentView: View {
         }
         SharedStore.clearPending()
         preparedBroadcastID = nil
+        preparedStreamID = nil
+        goLiveConfirmed = false
+        goLiveMessage = nil
         liveState = "已結束"
     }
 
     private func refreshStatus() {
+        // App 被殺後重開都攞得返未完嘅 broadcast，繼續確認 go-live。
+        if preparedBroadcastID == nil, let pending = SharedStore.loadPending() {
+            preparedBroadcastID = pending.broadcastID
+            preparedStreamID = pending.streamID
+        }
         guard let status = SharedStore.loadStatus() else { return }
         switch status.state {
         case "prepared": if liveState == "未準備" { liveState = "已準備，可以開始廣播" }
-        case "live": liveState = "直播中"
+        case "live":
+            liveState = goLiveConfirmed ? "直播中（YouTube 已確認）" : "推流中，等待 YouTube 公開…"
+            ensureGoLiveIfNeeded()
         case "paused": liveState = "已暫停"
         case "finished":
-            if liveState == "直播中" || liveState == "已暫停" {
+            if liveState.hasPrefix("直播中") || liveState.hasPrefix("推流中") || liveState == "已暫停" {
                 liveState = "已結束"
+                goLiveConfirmed = false
+                goLiveMessage = nil
                 if let preparedBroadcastID {
                     Task {
                         await youtube.completeLive(broadcastID: preparedBroadcastID)
                         self.preparedBroadcastID = nil
+                        self.preparedStreamID = nil
                     }
                 }
             }
         case "error": liveState = status.message ?? "錯誤"
         default: break
+        }
+    }
+
+    /// Extension 開始推流後，主 App 主動 poll YouTube 並 transition 去 live，
+    /// 避免 broadcast 停喺 ready/testing（只有台主睇到、觀眾睇唔到）。
+    /// 每 3 秒 timer 觸發，內部節流約 6 秒一次；失敗自動再試，唔中斷推流。
+    private func ensureGoLiveIfNeeded() {
+        guard let preparedBroadcastID, !goLiveConfirmed, !isEnsuringLive else { return }
+        if let lastGoLiveAttempt, Date().timeIntervalSince(lastGoLiveAttempt) < 6 { return }
+        isEnsuringLive = true
+        lastGoLiveAttempt = Date()
+        let streamID = preparedStreamID
+        Task {
+            let result = await youtube.ensureLive(broadcastID: preparedBroadcastID, streamID: streamID)
+            isEnsuringLive = false
+            // 期間用戶已結束/換咗另一場就唔好覆蓋狀態。
+            guard self.preparedBroadcastID == preparedBroadcastID else { return }
+            switch result {
+            case .live:
+                goLiveConfirmed = true
+                goLiveMessage = nil
+                liveState = "直播中（YouTube 已確認）"
+            case .waiting(let message):
+                goLiveMessage = message
+            case .failed(let message):
+                goLiveMessage = message
+            }
         }
     }
 }

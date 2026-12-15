@@ -38,6 +38,7 @@ struct PendingStream: Codable {
     var ingestURL: String
     var streamName: String
     var broadcastID: String?
+    var streamID: String? = nil
     var createdAt: Date
 }
 
