@@ -7,6 +7,7 @@ struct ContentView: View {
     @State private var liveTitle = "天然直播"
     @State private var privacy = YouTubePrivacy.unlisted
     @StateObject private var youtube = YouTubeAccountService()
+    @StateObject private var camera = CameraPiPManager()
     @State private var liveState = "未準備"
     @State private var isPreparing = false
     @State private var prepareError: String?
@@ -73,6 +74,28 @@ struct ContentView: View {
 
                     Toggle("鏡頭小畫面", isOn: $settings.cameraOverlayEnabled)
 
+                    if settings.cameraOverlayEnabled {
+                        CameraPreviewView(manager: camera)
+                            .frame(height: 220)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        Button {
+                            camera.startPiP()
+                        } label: {
+                            Label(
+                                camera.isPiPActive ? "鏡頭小窗已彈出" : "彈出鏡頭小窗",
+                                systemImage: "pip.enter")
+                        }
+                        .disabled(!camera.isRunning || camera.isPiPActive)
+                        if let cameraError = camera.errorMessage {
+                            Text(cameraError)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                        Text("開始直播前先開鏡頭小窗，之後切去其他 App，小窗會浮喺畫面上面並入直播；小窗可拖動同捏放縮放。開其他用鏡頭嘅 App（例如相機、視像通話）時小窗可能會暫停。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
                     Stepper(
                         "影片碼率：\(settings.videoBitrateMbps) Mbps",
                         value: $settings.videoBitrateMbps,
@@ -131,13 +154,17 @@ struct ContentView: View {
             .task {
                 await youtube.restoreSession()
                 refreshStatus()
+                if settings.cameraOverlayEnabled { camera.start() }
             }
             .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
                 refreshStatus()
             }
             .onChange(of: settings.orientation) { _, _ in save() }
             .onChange(of: settings.audioMode) { _, _ in save() }
-            .onChange(of: settings.cameraOverlayEnabled) { _, _ in save() }
+            .onChange(of: settings.cameraOverlayEnabled) { _, enabled in
+                save()
+                if enabled { camera.start() } else { camera.stop() }
+            }
             .onChange(of: settings.videoBitrateMbps) { _, _ in save() }
             .onChange(of: settings.appAudioVolume) { _, _ in save() }
             .onChange(of: settings.microphoneVolume) { _, _ in save() }
