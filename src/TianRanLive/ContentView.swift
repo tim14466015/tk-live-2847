@@ -93,12 +93,21 @@ struct ContentView: View {
                                 systemImage: "pip.enter")
                         }
                         .disabled(!camera.isRunning || camera.isPiPActive)
+                        Button {
+                            camera.switchCamera()
+                        } label: {
+                            Label(
+                                camera.cameraPosition == .front
+                                    ? "切換去後鏡頭" : "切換去前鏡頭",
+                                systemImage: "camera.rotate")
+                        }
+                        .disabled(!camera.isRunning || camera.isSwitchingCamera)
                         if let cameraError = camera.errorMessage {
                             Text(cameraError)
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                         }
-                        Text("開始直播前先開鏡頭小窗，之後切去其他 App，小窗會浮喺畫面上面並入直播；小窗可拖動同捏放縮放。開其他用鏡頭嘅 App（例如相機、視像通話）時小窗可能會暫停。")
+                        Text("開始直播前先開鏡頭小窗，之後切去其他 App，小窗會浮喺畫面上面並入直播；小窗可拖動同捏放縮放。前／後鏡頭喺呢度切換，直播途中㩒都得，唔使停；切咗去其他 App 就要返入嚟先切到。開其他用鏡頭嘅 App（例如相機、視像通話）時小窗可能會暫停。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

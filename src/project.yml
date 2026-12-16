@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.3.2"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "0.3.3"
+    CURRENT_PROJECT_VERSION: "7"
 packages:
   HaishinKit:
     url: https://github.com/HaishinKit/HaishinKit.swift
@@ -23,7 +23,7 @@ targets:
       path: TianRanLive/Info.plist
       properties:
         CFBundleDisplayName: 天然直播
-        NSCameraUsageDescription: 天然直播會用前置鏡頭顯示直播小畫面。
+        NSCameraUsageDescription: 天然直播會用前置或後置鏡頭顯示直播小畫面。
         NSMicrophoneUsageDescription: 天然直播會用咪高峰收錄你的聲音作直播。
         UILaunchStoryboardName: ""
         CFBundleURLTypes:

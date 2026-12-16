@@ -2,7 +2,7 @@ import AVFoundation
 import AVKit
 import SwiftUI
 
-/// 前置鏡頭畫中畫小窗。
+/// 前／後鏡頭畫中畫小窗（可喺 App 內切換，直播同 PiP 唔使停）。
 /// 主 App 用 AVCaptureSession 攞鏡頭畫面，餵入 AVSampleBufferDisplayLayer，
 /// 再用 AVPictureInPictureController 變成系統浮動小窗（可拖動、捏放縮放）。
 /// ReplayKit 廣播擷取成個畫面合成，包括 PiP 小窗，所以鏡頭會入直播畫面。
@@ -14,6 +14,10 @@ final class CameraPiPManager: NSObject, ObservableObject {
     @Published var errorMessage: String?
     /// 全部靜音狀態，同底部浮動聲音 bar 同步；PiP 暫停掣即係全部靜音開關。
     @Published var isAllMuted = SharedStore.loadMuteState().allMuted
+    /// 而家用緊邊個鏡頭；上次揀嘅會記住，下次開 App 自動用返。
+    @Published var cameraPosition: AVCaptureDevice.Position =
+        CameraPiPManager.savedCameraPosition()
+    @Published var isSwitchingCamera = false
 
     let displayView = SampleBufferDisplayView()
 
@@ -21,6 +25,15 @@ final class CameraPiPManager: NSObject, ObservableObject {
     private let sessionQueue = DispatchQueue(label: "tianranlive.camera.session")
     private var pipController: AVPictureInPictureController?
     private var configured = false
+    private var currentInput: AVCaptureDeviceInput?
+    private var videoOutput: AVCaptureVideoDataOutput?
+
+    private static let cameraPositionDefaultsKey = "cameraPosition"
+
+    private static func savedCameraPosition() -> AVCaptureDevice.Position {
+        UserDefaults.standard.string(forKey: cameraPositionDefaultsKey) == "back"
+            ? .back : .front
+    }
 
     func start() {
         Task { @MainActor in
@@ -78,6 +91,82 @@ final class CameraPiPManager: NSObject, ObservableObject {
         }
     }
 
+    /// 切換前／後鏡頭。只換 AVCaptureSession 嘅 input，session、output 同
+    /// PiP controller 全部唔郁，所以小窗彈出緊、直播推流緊都可以切，唔使停。
+    /// 切去其他 App 之後系統小窗冇自訂掣，要切鏡要返入 App 㩒。
+    func switchCamera() {
+        guard configured, isRunning, !isSwitchingCamera else { return }
+        isSwitchingCamera = true
+        let target: AVCaptureDevice.Position =
+            cameraPosition == .front ? .back : .front
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            let finish: (Bool) -> Void = { success in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.isSwitchingCamera = false
+                    if success {
+                        self.cameraPosition = target
+                        self.errorMessage = nil
+                        UserDefaults.standard.set(
+                            target == .back ? "back" : "front",
+                            forKey: Self.cameraPositionDefaultsKey)
+                    } else {
+                        self.errorMessage = target == .back
+                            ? "切換唔到後鏡頭，繼續用前鏡頭。"
+                            : "切換唔到前鏡頭，繼續用後鏡頭。"
+                    }
+                }
+            }
+            guard let oldInput = self.currentInput,
+                  let newInput = Self.makeInput(position: target)
+            else {
+                finish(false)
+                return
+            }
+            self.session.beginConfiguration()
+            self.session.removeInput(oldInput)
+            if self.session.canAddInput(newInput) {
+                self.session.addInput(newInput)
+                self.currentInput = newInput
+                self.applyConnectionSettings(position: target)
+                self.session.commitConfiguration()
+                finish(true)
+            } else {
+                // 加唔到新鏡頭就裝返舊嗰個，唔好留低冇 input 嘅 session。
+                if self.session.canAddInput(oldInput) {
+                    self.session.addInput(oldInput)
+                }
+                self.applyConnectionSettings(
+                    position: oldInput.device.position)
+                self.session.commitConfiguration()
+                finish(false)
+            }
+        }
+    }
+
+    private static func makeInput(
+        position: AVCaptureDevice.Position
+    ) -> AVCaptureDeviceInput? {
+        guard let camera = AVCaptureDevice.default(
+            .builtInWideAngleCamera, for: .video, position: position)
+        else { return nil }
+        return try? AVCaptureDeviceInput(device: camera)
+    }
+
+    /// 旋轉同鏡像：前鏡鏡像（好似照鏡），後鏡唔鏡像（文字唔會反轉）。
+    private func applyConnectionSettings(position: AVCaptureDevice.Position) {
+        guard let connection = videoOutput?.connection(with: .video)
+        else { return }
+        if connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+        }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = position == .front
+        }
+    }
+
     private func configureIfNeeded() {
         guard !configured else { return }
         configured = true
@@ -88,14 +177,18 @@ final class CameraPiPManager: NSObject, ObservableObject {
             options: [.mixWithOthers, .defaultToSpeaker])
         try? AVAudioSession.sharedInstance().setActive(true)
 
-        guard
-            let camera = AVCaptureDevice.default(
-                .builtInWideAngleCamera, for: .video, position: .front),
-            let input = try? AVCaptureDeviceInput(device: camera)
+        // 用返上次揀嘅鏡頭；嗰個鏡頭搵唔到就退返去另一個。
+        let preferred = cameraPosition
+        let fallback: AVCaptureDevice.Position =
+            preferred == .front ? .back : .front
+        guard let input = Self.makeInput(position: preferred)
+                ?? Self.makeInput(position: fallback)
         else {
-            errorMessage = "搵唔到前置鏡頭。"
+            errorMessage = "搵唔到鏡頭。"
             return
         }
+        cameraPosition = input.device.position
+        currentInput = input
 
         session.beginConfiguration()
         session.sessionPreset = .vga640x480
@@ -105,16 +198,9 @@ final class CameraPiPManager: NSObject, ObservableObject {
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: sessionQueue)
         if session.canAddOutput(output) { session.addOutput(output) }
+        videoOutput = output
 
-        if let connection = output.connection(with: .video) {
-            if connection.isVideoRotationAngleSupported(90) {
-                connection.videoRotationAngle = 90
-            }
-            if connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = true
-            }
-        }
+        applyConnectionSettings(position: cameraPosition)
         session.commitConfiguration()
 
         if session.isMultitaskingCameraAccessSupported {
