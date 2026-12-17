@@ -23,7 +23,7 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         guard let pending = SharedStore.loadPending() else {
             finishBroadcastWithError(NSError(
                 domain: "TianRanLive", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "未準備直播，請先返「天然直播」㩒「準備直播」。"]))
+                userInfo: [NSLocalizedDescriptionKey: "未準備直播，請先返「Live King」㩒「準備直播」。"]))
             return
         }
         SharedStore.saveStatus(BroadcastStatus(state: "live", message: nil, updatedAt: Date()))
@@ -45,9 +45,12 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         await mixer.setAudioMixerSettings(makeAudioMixerSettings(muteState: muteState))
 
         var videoSettings = await stream.videoSettings
+        let is1080 = settings.videoQuality == .fullHD1080
         videoSettings.videoSize = settings.orientation == .portrait
-            ? CGSize(width: 720, height: 1280)
-            : CGSize(width: 1280, height: 720)
+            ? (is1080 ? CGSize(width: 1080, height: 1920)
+                      : CGSize(width: 720, height: 1280))
+            : (is1080 ? CGSize(width: 1920, height: 1080)
+                      : CGSize(width: 1280, height: 720))
         videoSettings.bitRate = settings.videoBitrateMbps * 1_000_000
         videoSettings.profileLevel = kVTProfileLevel_H264_Main_AutoLevel as String
         videoSettings.maxKeyFrameIntervalDuration = 2

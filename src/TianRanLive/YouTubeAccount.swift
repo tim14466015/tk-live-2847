@@ -161,12 +161,21 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
     }
 
     /// 自動建立直播 + 串流並綁定，回傳一次性推流設定。
-    func createLive(title: String, privacy: YouTubePrivacy) async throws -> PendingStream {
+    func createLive(title: String, description: String, tags: String,
+                    privacy: YouTubePrivacy) async throws -> PendingStream {
         let token = try await validAccessToken()
         let formatter = ISO8601DateFormatter()
+        let tagList = tags.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let effectiveTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "天然直播" : title
+        // 注意：liveBroadcast 嘅 snippet 冇 tags 欄，寫入去會俾 YouTube 忽略。
+        // 標籤要喺建立 broadcast 之後，用 videos.update 寫入對應影片（見下面）。
         let broadcastBody: [String: Any] = [
             "snippet": [
-                "title": title.isEmpty ? "天然直播" : title,
+                "title": effectiveTitle,
+                "description": description,
                 "scheduledStartTime": formatter.string(from: Date())
             ],
             "status": [
@@ -188,6 +197,25 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
             method: "POST", body: broadcastBody, token: token)
         guard let broadcastID = broadcast["id"] as? String else {
             throw LiveError.api("建立直播失敗，請確認頻道已啟用直播功能。")
+        }
+        // 標籤同封面圖係錦上添花：寫唔入只提示，唔好阻住開播，
+        // 亦唔好因為佢哋失敗而留低一個冇綁串流嘅 broadcast 要用戶重試。
+        var metadataWarnings: [String] = []
+        if !tagList.isEmpty {
+            do {
+                try await updateVideoTags(
+                    videoID: broadcastID, title: effectiveTitle,
+                    description: description, tags: tagList, token: token)
+            } catch {
+                metadataWarnings.append(
+                    "標籤寫唔入 YouTube（\((error as? LocalizedError)?.errorDescription ?? "未知錯誤")），唔影響開播。")
+            }
+        }
+        do {
+            try await uploadThumbnail(videoID: broadcastID, token: token)
+        } catch {
+            metadataWarnings.append(
+                "封面圖上傳唔到（\((error as? LocalizedError)?.errorDescription ?? "未知錯誤")），唔影響開播；自訂封面需要頻道完成電話驗證。")
         }
         let streamBody: [String: Any] = [
             "snippet": ["title": "天然直播串流"],
@@ -216,7 +244,69 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
             streamName: streamName,
             broadcastID: broadcastID,
             streamID: streamID,
+            metadataWarning: metadataWarnings.isEmpty
+                ? nil : metadataWarnings.joined(separator: "\n"),
             createdAt: Date())
+    }
+
+    /// 標籤屬於影片（video）資源，唔屬於 liveBroadcast。
+    /// videos.update 會成個 snippet 覆寫，所以要連 title、description、
+    /// categoryId 一齊傳返；categoryId 先讀現有值保留，讀唔到先用 19（旅遊與活動）。
+    private func updateVideoTags(videoID: String, title: String,
+                                 description: String, tags: [String],
+                                 token: String) async throws {
+        var categoryID = "19"
+        var snippet: [String: Any] = [
+            "title": title,
+            "description": description,
+            "tags": tags
+        ]
+        if let current = try? await apiRequest(
+            path: "videos", query: ["part": "snippet", "id": videoID],
+            method: "GET", body: nil, token: token),
+           let item = (current["items"] as? [[String: Any]])?.first,
+           let currentSnippet = item["snippet"] as? [String: Any] {
+            if let existing = currentSnippet["categoryId"] as? String, !existing.isEmpty {
+                categoryID = existing
+            }
+            for key in ["defaultLanguage", "defaultAudioLanguage"] {
+                if let value = currentSnippet[key] as? String, !value.isEmpty {
+                    snippet[key] = value
+                }
+            }
+        }
+        snippet["categoryId"] = categoryID
+        _ = try await apiRequest(
+            path: "videos", query: ["part": "snippet"],
+            method: "PUT",
+            body: ["id": videoID, "snippet": snippet],
+            token: token)
+    }
+
+    /// 上傳 App 內置封面圖做直播封面（thumbnails.set，broadcast ID 即係 video ID）。
+    private func uploadThumbnail(videoID: String, token: String) async throws {
+        guard let url = Bundle.main.url(forResource: "live-thumbnail", withExtension: "png"),
+              let imageData = try? Data(contentsOf: url), !imageData.isEmpty else {
+            throw LiveError.api("App 入面搵唔到封面圖檔")
+        }
+        var components = URLComponents(
+            string: "https://www.googleapis.com/upload/youtube/v3/thumbnails/set")!
+        components.queryItems = [
+            URLQueryItem(name: "videoId", value: videoID),
+            URLQueryItem(name: "uploadType", value: "media")
+        ]
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("image/png", forHTTPHeaderField: "Content-Type")
+        request.httpBody = imageData
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            let apiError = (json["error"] as? [String: Any])?["message"] as? String
+            throw LiveError.api(apiError ?? "YouTube 錯誤（\(status)）")
+        }
     }
 
     enum GoLiveResult {

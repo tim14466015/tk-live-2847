@@ -23,8 +23,16 @@ enum AudioMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum VideoQuality: String, Codable, CaseIterable, Identifiable {
+    case hd720 = "720p 穩定"
+    case fullHD1080 = "1080p 高清"
+    var id: String { rawValue }
+}
+
 struct LiveSettings: Codable {
     var orientation: LiveOrientation = .portrait
+    /// Optional 令舊版已存設定（冇呢個 key）都解碼到，預設 720p。
+    var videoQuality: VideoQuality? = .hd720
     var audioMode: AudioMode = .both
     var cameraOverlayEnabled = true
     var videoBitrateMbps = 6
@@ -39,6 +47,8 @@ struct PendingStream: Codable {
     var streamName: String
     var broadcastID: String?
     var streamID: String? = nil
+    /// 標籤／封面圖寫唔入 YouTube 時嘅提示；唔影響推流，舊版 JSON 缺呢個 key 都解到。
+    var metadataWarning: String? = nil
     var createdAt: Date
 }
 

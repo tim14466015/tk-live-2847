@@ -5,7 +5,23 @@ struct ContentView: View {
     @State private var settings = SharedStore.load()
     @State private var muteState = SharedStore.loadMuteState()
     @State private var streamKey = ""
-    @State private var liveTitle = "天然直播"
+    @AppStorage("liveTitle") private var liveTitle = "開工啦！香港街景的士直播 | Let's Go! Hong Kong Taxi Street View LIVE"
+    @AppStorage("liveDescription") private var liveDescription = """
+    🚕 開工啦！跟住天然一齊坐的士遊香港！
+    香港街景實時直播：大街小巷、霓虹燈、海港夜景，全部第一身視角。
+    無論你係香港人懷緬家鄉，定係外國朋友想睇真實香港，歡迎入嚟一齊吹水！
+
+    🚕 Let's go! Ride along with Tim Yin in a Hong Kong taxi!
+    Live street view of Hong Kong in real time — busy streets, neon lights, harbour views, all from the driver's seat.
+    Whether you're from Hong Kong missing home, or curious about the real Hong Kong, come join the ride and chat!
+
+    📍 香港 Hong Kong
+    🚖 大黃蜂的士 Bumblebee Taxi
+    💬 歡迎留言講你想去邊區！Tell me where you'd like to go!
+
+    #HongKong #香港 #的士 #Taxi #StreetView #街景 #直播 #Live #HongKongTaxi #POV
+    """
+    @AppStorage("liveTags") private var liveTags = "香港直播, 香港街景, 的士直播, 香港的士, 街景直播, 香港夜景, Hong Kong live, Hong Kong street view, Hong Kong taxi, taxi driver POV, Hong Kong streets, Hong Kong night, live stream Hong Kong, taxi live, Hong Kong tour, virtual tour Hong Kong"
     @State private var privacy = YouTubePrivacy.unlisted
     @StateObject private var youtube = YouTubeAccountService()
     @StateObject private var camera = CameraPiPManager()
@@ -23,6 +39,16 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    HStack {
+                        Text("Live King")
+                            .font(.headline)
+                        Spacer()
+                        Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Section("YouTube 帳號") {
                     if let channelTitle = youtube.channelTitle {
                         Label(channelTitle, systemImage: "checkmark.circle.fill")
@@ -53,6 +79,17 @@ struct ContentView: View {
 
                 Section("直播設定") {
                     TextField("直播標題", text: $liveTitle)
+                    VStack(alignment: .leading) {
+                        Text("直播簡介")
+                        TextEditor(text: $liveDescription)
+                            .frame(minHeight: 140)
+                    }
+                    VStack(alignment: .leading) {
+                        Text("標籤（逗號分隔）")
+                        TextEditor(text: $liveTags)
+                            .frame(minHeight: 70)
+                            .autocorrectionDisabled()
+                    }
                     Picker("公開程度", selection: $privacy) {
                         ForEach(YouTubePrivacy.allCases) { item in
                             Text(item.title).tag(item)
@@ -80,6 +117,16 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
 
                     Toggle("鏡頭小畫面", isOn: $settings.cameraOverlayEnabled)
+
+                    Toggle("動作捕捉：面部追蹤", isOn: $camera.motionCapture.faceEnabled)
+                    Toggle("動作捕捉：聲音開口", isOn: $camera.motionCapture.voiceEnabled)
+                    Toggle("動作捕捉：轉彎感應", isOn: $camera.motionCapture.gyroEnabled)
+
+                    Picker("小窗模式", selection: $camera.vtuberMode) {
+                        ForEach(VTuberMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
 
                     if settings.cameraOverlayEnabled {
                         CameraPreviewView(manager: camera)
@@ -112,10 +159,22 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
 
+                    Picker("畫質", selection: Binding(
+                        get: { settings.videoQuality ?? .hd720 },
+                        set: { settings.videoQuality = $0 })) {
+                        ForEach(VideoQuality.allCases) { quality in
+                            Text(quality.rawValue).tag(quality)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("1080p 要上載速度快先穩，揸車用流動網絡建議 720p；Wi-Fi 或者訊號好先開 1080p，碼率建議調到 8–12 Mbps。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
                     Stepper(
                         "影片碼率：\(settings.videoBitrateMbps) Mbps",
                         value: $settings.videoBitrateMbps,
-                        in: 3...8
+                        in: 3...12
                     )
                 }
 
@@ -165,7 +224,7 @@ struct ContentView: View {
                     .disabled(isPreparing || (!youtube.isSignedIn && streamKey.isEmpty))
                     BroadcastPickerView()
                         .frame(height: 52)
-                    Text("先㩒「準備直播」，再㩒上面按鈕揀「天然直播」開始廣播。")
+                    Text("先㩒「準備直播」，再㩒上面按鈕揀「Live King」開始廣播。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if preparedBroadcastID != nil {
@@ -175,7 +234,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle("天然直播")
+            .navigationTitle("Live King")
             .safeAreaInset(edge: .bottom) {
                 muteBar
             }
@@ -287,7 +346,9 @@ struct ContentView: View {
         do {
             let pending: PendingStream
             if youtube.isSignedIn {
-                pending = try await youtube.createLive(title: liveTitle, privacy: privacy)
+                pending = try await youtube.createLive(
+                    title: liveTitle, description: liveDescription,
+                    tags: liveTags, privacy: privacy)
             } else {
                 pending = PendingStream(
                     ingestURL: "rtmps://a.rtmps.youtube.com/live2",
@@ -302,7 +363,7 @@ struct ContentView: View {
             preparedBroadcastID = pending.broadcastID
             preparedStreamID = pending.streamID
             goLiveConfirmed = false
-            goLiveMessage = nil
+            goLiveMessage = pending.metadataWarning
             lastGoLiveAttempt = nil
             liveState = "已準備，可以開始廣播"
             SharedStore.saveStatus(BroadcastStatus(state: "prepared", message: nil, updatedAt: Date()))

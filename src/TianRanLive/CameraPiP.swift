@@ -18,6 +18,22 @@ final class CameraPiPManager: NSObject, ObservableObject {
     @Published var cameraPosition: AVCaptureDevice.Position =
         CameraPiPManager.savedCameraPosition()
     @Published var isSwitchingCamera = false
+    /// 小窗模式：真人鏡頭 / VTuber 2D 簡單版 / VTuber 2D 進階版，用戶手動揀。
+    @Published var vtuberMode: VTuberMode = .real {
+        didSet { applyVTuberMode() }
+    }
+    private let vtuberRenderer = VTuberRenderer()
+    let motionCapture = MotionCapture()
+
+    private func applyVTuberMode() {
+        if vtuberMode == .real {
+            vtuberRenderer.stop()
+        } else {
+            vtuberRenderer.capture = motionCapture
+            vtuberRenderer.start(mode: vtuberMode,
+                                 layer: displayView.sampleBufferDisplayLayer)
+        }
+    }
 
     let displayView = SampleBufferDisplayView()
 
@@ -43,7 +59,7 @@ final class CameraPiPManager: NSObject, ObservableObject {
                 authorized = await AVCaptureDevice.requestAccess(for: .video)
             }
             guard authorized else {
-                errorMessage = "未授權用鏡頭，請去「設定 → 天然直播」開返相機權限。"
+                errorMessage = "未授權用鏡頭，請去「設定 → Live King」開返相機權限。"
                 return
             }
             errorMessage = nil
@@ -57,6 +73,7 @@ final class CameraPiPManager: NSObject, ObservableObject {
     }
 
     func stop() {
+        vtuberRenderer.stop()
         pipController?.stopPictureInPicture()
         sessionQueue.async { [session] in
             if session.isRunning { session.stopRunning() }
@@ -229,6 +246,8 @@ extension CameraPiPManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
+        // VTuber 模式由 renderer 畫角色，唔好俾真人鏡頭畫面覆蓋。
+        guard vtuberMode == .real else { return }
         let layer = displayView.sampleBufferDisplayLayer
         if layer.sampleBufferRenderer.status == .failed {
             layer.sampleBufferRenderer.flush()
