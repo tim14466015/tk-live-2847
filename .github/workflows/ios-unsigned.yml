@@ -7,11 +7,7 @@ on:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26-intel, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 26 (HaishinKit 2.3.x requires Xcode 26+)
@@ -56,5 +52,5 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: TianRanLive-unsigned-ipa-${{ matrix.os }}
+          name: TianRanLive-unsigned-ipa
           path: src/TianRanLive-unsigned.ipa
