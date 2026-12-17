@@ -31,7 +31,18 @@ final class CameraPiPManager: NSObject, ObservableObject {
     private func applyVTuberMode() {
         if vtuberMode == .real {
             vtuberRenderer.stop()
+            // 返真人模式先重開鏡頭 session。
+            if isRunning {
+                sessionQueue.async { [session] in
+                    if !session.isRunning { session.startRunning() }
+                }
+            }
         } else {
+            // VTuber 模式停真人鏡頭 session：唔停嘅話 ARKit 面部追蹤
+            // 同 AVCaptureSession 搶前鏡頭，畫面會定格。
+            sessionQueue.async { [session] in
+                if session.isRunning { session.stopRunning() }
+            }
             vtuberRenderer.capture = motionCapture
             vtuberRenderer.start(mode: vtuberMode,
                                  layer: displayView.sampleBufferDisplayLayer)

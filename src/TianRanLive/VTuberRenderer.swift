@@ -14,12 +14,14 @@ enum VTuberMode: String, CaseIterable, Identifiable {
 
 final class VTuberRenderer {
     var capture: MotionCapture?
-    private var timer: Timer?
+    private var timer: DispatchSourceTimer?
+    private let renderQueue = DispatchQueue(label: "liveking.vtuber.render")
     private var startDate = Date()
-    private let width = 480
-    private let height = 640
-    private lazy var closedImage: UIImage? = Self.load("vtuber-closed")
-    private lazy var openImage: UIImage? = Self.load("vtuber-open")
+    private var frameIndex: Int64 = 0
+    private let width = 360
+    private let height = 480
+    private let closedImage: UIImage? = VTuberRenderer.load("vtuber-closed")
+    private let openImage: UIImage? = VTuberRenderer.load("vtuber-open")
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png") else { return nil }
         return UIImage(contentsOfFile: url.path)
@@ -29,17 +31,25 @@ final class VTuberRenderer {
         stop()
         guard mode != .real else { return }
         startDate = Date()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
+        frameIndex = 0
+        // 切模式先清走真人鏡頭最後一格，唔好定格喺舊畫面。
+        layer.sampleBufferRenderer.flush()
+        // 背景 queue 畫幀，唔好塞住主線程令成個 App 定格。
+        let source = DispatchSource.makeTimerSource(queue: renderQueue)
+        source.schedule(deadline: .now(), repeating: 1.0 / 15.0)
+        source.setEventHandler { [weak self] in
             guard let self, let buffer = self.makeFrame(mode: mode) else { return }
             if layer.sampleBufferRenderer.status == .failed {
                 layer.sampleBufferRenderer.flush()
             }
             layer.sampleBufferRenderer.enqueue(buffer)
         }
+        timer = source
+        source.resume()
     }
 
     func stop() {
-        timer?.invalidate()
+        timer?.cancel()
         timer = nil
     }
 
@@ -54,7 +64,7 @@ final class VTuberRenderer {
             if mode == .advanced {
                 let hue = CGFloat((sin(t * 0.7) + 1) / 2)
                 UIColor(hue: 0.08 + hue * 0.06, saturation: 0.9, brightness: 1, alpha: 0.35).setFill()
-                ctx.cgContext.fillEllipse(in: CGRect(x: 40, y: 120, width: 400, height: 400))
+                ctx.cgContext.fillEllipse(in: CGRect(x: 30, y: 90, width: 300, height: 300))
             }
             // 角色動作
             let bob = CGFloat(sin(t * 4.2)) * (mode == .advanced ? 14 : 8) + (capture?.headBob ?? 0) * 18
@@ -62,7 +72,7 @@ final class VTuberRenderer {
             let squash = 1 + CGFloat(sin(t * 8.4)) * 0.02
             let speaking = (capture?.voiceEnabled == true || capture?.faceEnabled == true) ? (capture?.mouthOpen ?? false) : sin(t * 9.0) > 0
             if let van = speaking ? openImage : closedImage {
-                let vw: CGFloat = 440
+                let vw: CGFloat = 330
                 let vh = vw * van.size.height / van.size.width
                 let rect = CGRect(x: (size.width - vw) / 2 + sway,
                                   y: (size.height - vh) / 2 + bob,
@@ -77,29 +87,30 @@ final class VTuberRenderer {
                     let phase = t * 1.5 + Double(i) * 0.9
                     let x = CGFloat((sin(phase) + 1) / 2) * size.width
                     let y = CGFloat((cos(phase * 1.3) + 1) / 2) * size.height
-                    ctx.cgContext.fillEllipse(in: CGRect(x: x, y: y, width: 10, height: 10))
+                    ctx.cgContext.fillEllipse(in: CGRect(x: x, y: y, width: 8, height: 8))
                 }
                 // 底部 LIVE 標誌
                 UIColor.systemRed.setFill()
-                let badge = CGRect(x: 165, y: 545, width: 150, height: 52)
-                UIBezierPath(roundedRect: badge, cornerRadius: 26).fill()
+                let badge = CGRect(x: 124, y: 409, width: 112, height: 39)
+                UIBezierPath(roundedRect: badge, cornerRadius: 19).fill()
                 let text = "● LIVE" as NSString
-                text.draw(in: badge.insetBy(dx: 18, dy: 10),
-                          withAttributes: [.font: UIFont.boldSystemFont(ofSize: 28),
+                text.draw(in: badge.insetBy(dx: 14, dy: 7),
+                          withAttributes: [.font: UIFont.boldSystemFont(ofSize: 21),
                                            .foregroundColor: UIColor.white])
             }
         }
-        return Self.sampleBuffer(from: image, width: width, height: height)
+        frameIndex += 1
+        return Self.sampleBuffer(from: image, width: width, height: height, frame: frameIndex)
     }
 
-    private static func sampleBuffer(from image: UIImage, width: Int, height: Int) -> CMSampleBuffer? {
+    private static func sampleBuffer(from image: UIImage, width: Int, height: Int, frame: Int64) -> CMSampleBuffer? {
         var pixelBuffer: CVPixelBuffer?
         let attrs: [String: Any] = [
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
         ]
         guard CVPixelBufferCreate(kCFAllocatorDefault, width, height,
-                                  kCVPixelFormatType_32ARGB, attrs as CFDictionary,
+                                  kCVPixelFormatType_32BGRA, attrs as CFDictionary,
                                   &pixelBuffer) == kCVReturnSuccess,
               let buffer = pixelBuffer else { return nil }
         CVPixelBufferLockBaseAddress(buffer, [])
@@ -109,7 +120,7 @@ final class VTuberRenderer {
             width: width, height: height, bitsPerComponent: 8,
             bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
             space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
               let cgImage = image.cgImage else { return nil }
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
         var format: CMVideoFormatDescription?
@@ -118,7 +129,7 @@ final class VTuberRenderer {
         guard let format else { return nil }
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: 15),
-            presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+            presentationTimeStamp: CMTime(value: frame, timescale: 15),
             decodeTimeStamp: .invalid)
         var sampleBuffer: CMSampleBuffer?
         CMSampleBufferCreateReadyWithImageBuffer(

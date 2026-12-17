@@ -28,8 +28,12 @@ final class MotionCapture: NSObject, ObservableObject {
             guard ARFaceTrackingConfiguration.isSupported else { return }
             let session = ARSession()
             session.delegate = self
+            // 回調放背景 queue，唔好塞主線程令畫面定格。
+            session.delegateQueue = DispatchQueue(label: "liveking.face")
             arSession = session
-            session.run(ARFaceTrackingConfiguration())
+            let config = ARFaceTrackingConfiguration()
+            config.isLightEstimationEnabled = false
+            session.run(config, options: [.resetTracking, .removeExistingAnchors])
         } else {
             arSession?.pause()
             arSession = nil
@@ -39,6 +43,10 @@ final class MotionCapture: NSObject, ObservableObject {
 
     private func updateVoice() {
         if voiceEnabled {
+            try? AVAudioSession.sharedInstance().setCategory(
+                .playAndRecord, mode: .videoChat,
+                options: [.mixWithOthers, .defaultToSpeaker])
+            try? AVAudioSession.sharedInstance().setActive(true)
             let url = URL(fileURLWithPath: "/dev/null")
             recorder = try? AVAudioRecorder(url: url, settings: [
                 AVFormatIDKey: Int(kAudioFormatAppleLossless),
