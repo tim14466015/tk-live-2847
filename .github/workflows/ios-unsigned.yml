@@ -7,6 +7,13 @@ on:
 
 jobs:
   build:
+    # Public repo: Actions minutes unlimited, race 4 runners and use
+    # whichever finishes first (user decision 2026-12-18).
+    # macos-26-intel has Xcode 26 for HaishinKit.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4]
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
@@ -52,5 +59,5 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: TianRanLive-unsigned-ipa
+          name: TianRanLive-unsigned-ipa-${{ matrix.runner }}
           path: src/TianRanLive-unsigned.ipa
