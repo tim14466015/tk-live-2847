@@ -33,7 +33,7 @@ final class VTuberRenderer {
         startDate = Date()
         frameIndex = 0
         // 切模式先清走真人鏡頭最後一格，唔好定格喺舊畫面。
-        layer.sampleBufferRenderer.flush()
+        layer.sampleBufferRenderer.flushAndRemoveImage()
         // 背景 queue 畫幀，唔好塞住主線程令成個 App 定格。
         let source = DispatchSource.makeTimerSource(queue: renderQueue)
         source.schedule(deadline: .now(), repeating: 1.0 / 15.0)
@@ -129,7 +129,7 @@ final class VTuberRenderer {
         guard let format else { return nil }
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: 15),
-            presentationTimeStamp: CMTime(value: frame, timescale: 15),
+            presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
             decodeTimeStamp: .invalid)
         var sampleBuffer: CMSampleBuffer?
         CMSampleBufferCreateReadyWithImageBuffer(

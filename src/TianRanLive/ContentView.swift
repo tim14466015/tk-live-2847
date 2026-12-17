@@ -119,6 +119,12 @@ struct ContentView: View {
                     Toggle("鏡頭小畫面", isOn: $settings.cameraOverlayEnabled)
 
                     Toggle("動作捕捉：面部追蹤", isOn: $camera.motionCapture.faceEnabled)
+                        .onChange(of: camera.motionCapture.faceEnabled) { _, enabled in
+                            // 面部追蹤同真人鏡頭搶同一支前鏡頭，開追蹤自動切 VTuber。
+                            if enabled, camera.vtuberMode == .real {
+                                camera.vtuberMode = .simple
+                            }
+                        }
                     Toggle("動作捕捉：聲音開口", isOn: $camera.motionCapture.voiceEnabled)
                     Toggle("動作捕捉：轉彎感應", isOn: $camera.motionCapture.gyroEnabled)
 
