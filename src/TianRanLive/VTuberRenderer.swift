@@ -70,7 +70,6 @@ final class VTuberRenderer {
                 van.draw(in: rect)
             }
             // 完全眯眯眼，唔使眨眼動畫。
-            }
             if mode == .advanced {
                 // 星星粒子
                 UIColor.white.setFill()
