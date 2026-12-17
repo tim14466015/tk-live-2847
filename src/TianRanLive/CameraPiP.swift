@@ -23,7 +23,10 @@ final class CameraPiPManager: NSObject, ObservableObject {
         didSet { applyVTuberMode() }
     }
     private let vtuberRenderer = VTuberRenderer()
-    let motionCapture = MotionCapture()
+    /// 要用 var + @Published：ContentView 三個動作捕捉 Toggle 用
+    /// $camera.motionCapture.xxx 綁定，let 會編譯失敗（cannot assign
+    /// to property: 'motionCapture' is a 'let' constant，run #19）。
+    @Published var motionCapture = MotionCapture()
 
     private func applyVTuberMode() {
         if vtuberMode == .real {
