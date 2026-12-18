@@ -79,8 +79,9 @@ final class VTuberRenderer {
             let speaking = (capture?.voiceEnabled == true || capture?.faceEnabled == true) ? (capture?.mouthOpen ?? false) : sin(t * 9.0) > 0
             if let baseImage, let head = speaking ? headOpen : headClosed {
                 // 分層骨架：車廂+身體+軚盤固定，個頭獨立擰/點/側。
-                let vw: CGFloat = 360
-                let vh = vw * baseImage.size.height / baseImage.size.width
+                // 填滿小窗高度，唔好右邊留黑；闊度輕微裁邊。
+                let vh: CGFloat = size.height
+                let vw = vh * baseImage.size.width / baseImage.size.height
                 let breathe = 1 + CGFloat(sin(t * 2.0)) * 0.004
                 let rect = CGRect(x: (size.width - vw * breathe) / 2,
                                   y: (size.height - vh) / 2 + CGFloat(sin(t * 2.0)) * 1.5,
