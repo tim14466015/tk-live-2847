@@ -30,7 +30,10 @@ enum VideoQuality: String, Codable, CaseIterable, Identifiable {
 }
 
 struct LiveSettings: Codable {
+    /// 直播畫面方向（唔跟系統）
     var orientation: LiveOrientation = .portrait
+    /// 鏡頭小窗方向，獨立設定；Optional 令舊設定解碼到。
+    var pipOrientation: LiveOrientation? = .portrait
     /// Optional 令舊版已存設定（冇呢個 key）都解碼到，預設 720p。
     var videoQuality: VideoQuality? = .hd720
     var audioMode: AudioMode = .both

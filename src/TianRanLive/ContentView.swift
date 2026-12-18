@@ -109,15 +109,24 @@ struct ContentView: View {
                 }
 
                 Section("畫面") {
-                    Picker("方向", selection: $settings.orientation) {
+                    Text("直播畫面方向")
+                    Picker("直播畫面方向", selection: $settings.orientation) {
                         ForEach(LiveOrientation.allCases) { orientation in
                             Text(orientation.title).tag(orientation)
                         }
                     }
                     .pickerStyle(.segmented)
-                    Text("唔跟系統：揀直式出直畫面，揀橫式出橫畫面，手機點拎都一樣。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("鏡頭小窗方向")
+                    Picker("鏡頭小窗方向", selection: Binding(
+                        get: { settings.pipOrientation ?? .portrait },
+                        set: { settings.pipOrientation = $0 })) {
+                        ForEach(LiveOrientation.allCases) { orientation in
+                            Text(orientation.title).tag(orientation)
+                        }
+                    }
                     .pickerStyle(.segmented)
+                    Text("兩個方向分開揀，唔跟系統：直播揀橫式出橫畫面，小窗可以獨立揀直式或者橫式。")
+                        .font(.footnote).foregroundStyle(.secondary)
 
                     Toggle("鏡頭小畫面", isOn: $settings.cameraOverlayEnabled)
 
@@ -250,7 +259,7 @@ struct ContentView: View {
             .task {
                 await youtube.restoreSession()
                 refreshStatus()
-                camera.streamOrientation = settings.orientation
+                camera.streamOrientation = settings.pipOrientation ?? .portrait
                 if settings.cameraOverlayEnabled { camera.start() }
             }
             .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
@@ -263,7 +272,8 @@ struct ContentView: View {
                     refreshStatus()
                 }
             }
-            .onChange(of: settings.orientation) { _, new in save(); camera.streamOrientation = new }
+            .onChange(of: settings.orientation) { _, _ in save() }
+            .onChange(of: settings.pipOrientation) { _, new in save(); camera.streamOrientation = new ?? .portrait }
             .onChange(of: settings.audioMode) { _, _ in save() }
             .onChange(of: settings.cameraOverlayEnabled) { _, enabled in
                 save()
