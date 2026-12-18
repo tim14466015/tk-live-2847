@@ -7,13 +7,13 @@ on:
 
 jobs:
   build:
-    # Public repo: Actions minutes unlimited, race 4 runners and use
+    # Public repo: Actions minutes unlimited, race 5 runners (free plan macOS concurrency max) and use
     # whichever finishes first (user decision 2026-12-18).
     # macos-26-intel has Xcode 26 for HaishinKit.
     strategy:
       fail-fast: false
       matrix:
-        runner: [1, 2, 3, 4]
+        runner: [1, 2, 3, 4, 5]
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
