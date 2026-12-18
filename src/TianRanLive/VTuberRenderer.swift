@@ -69,9 +69,10 @@ final class VTuberRenderer {
                 ctx.cgContext.fillEllipse(in: CGRect(x: 30, y: 90, width: 300, height: 300))
             }
             // 角色動作
-            let bob = CGFloat(sin(t * 4.2)) * (mode == .advanced ? 14 : 8) + (capture?.headBob ?? 0) * 18
-            let sway = (mode == .advanced ? CGFloat(sin(t * 2.1)) * 18 : 0) + (capture?.headSway ?? 0) * 26 + (capture?.tilt ?? 0) * 22
-            let squash = 1 + CGFloat(sin(t * 8.4)) * 0.02
+            let bob = CGFloat(sin(t * 2.4)) * 4 + (capture?.headBob ?? 0) * 30 + (capture?.headPitch ?? 0) * 55
+            let sway = (capture?.headSway ?? 0) * 45 + (capture?.headYaw ?? 0) * 80 + (capture?.tilt ?? 0) * 30
+            let squash = 1 + CGFloat(sin(t * 2.4)) * 0.012
+            let rotation = (capture?.headRoll ?? 0) * 0.7 + (capture?.tilt ?? 0) * 0.12
             let speaking = (capture?.voiceEnabled == true || capture?.faceEnabled == true) ? (capture?.mouthOpen ?? false) : sin(t * 9.0) > 0
             if let van = speaking ? openImage : closedImage {
                 let vw: CGFloat = 330
@@ -79,7 +80,12 @@ final class VTuberRenderer {
                 let rect = CGRect(x: (size.width - vw) / 2 + sway,
                                   y: (size.height - vh) / 2 + bob,
                                   width: vw, height: vh * squash)
+                ctx.cgContext.saveGState()
+                ctx.cgContext.translateBy(x: size.width / 2 + sway, y: size.height / 2 + bob)
+                ctx.cgContext.rotate(by: rotation)
+                ctx.cgContext.translateBy(x: -(size.width / 2 + sway), y: -(size.height / 2 + bob))
                 van.draw(in: rect)
+                ctx.cgContext.restoreGState()
             }
             // 完全眯眯眼，唔使眨眼動畫。
             if mode == .advanced {

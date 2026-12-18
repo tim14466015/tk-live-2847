@@ -17,6 +17,9 @@ final class MotionCapture: NSObject, ObservableObject {
     var headSway: CGFloat = 0   // -1...1
     var headBob: CGFloat = 0
     var tilt: CGFloat = 0       // 轉彎傾斜 -1...1
+    var headYaw: CGFloat = 0    // 擰頭左右（弧度）
+    var headPitch: CGFloat = 0  // 點頭上下
+    var headRoll: CGFloat = 0   // 側頭
 
     private var arSession: ARSession?
     private var recorder: AVAudioRecorder?
@@ -57,7 +60,7 @@ final class MotionCapture: NSObject, ObservableObject {
                 guard let self, let recorder = self.recorder else { return }
                 recorder.updateMeters()
                 // -30dB 以上當講緊嘢
-                self.mouthOpen = recorder.averagePower(forChannel: 0) > -30
+                self.mouthOpen = recorder.averagePower(forChannel: 0) > -35
             }
         } else {
             voiceTimer?.invalidate(); voiceTimer = nil
@@ -84,10 +87,14 @@ extension MotionCapture: ARSessionDelegate {
     func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
         guard let face = anchors.compactMap({ $0 as? ARFaceAnchor }).first else { return }
         if let jaw = face.blendShapes[.jawOpen]?.floatValue {
-            mouthOpen = jaw > 0.25
+            mouthOpen = jaw > 0.12
         }
         let transform = face.transform
-        headSway = CGFloat(max(-1, min(1, transform.columns.3.x * 4)))
-        headBob = CGFloat(max(-1, min(1, (transform.columns.3.y) * 4)))
+        headSway = CGFloat(max(-1, min(1, transform.columns.3.x * 10)))
+        headBob = CGFloat(max(-1, min(1, transform.columns.3.y * 10)))
+        // 擰頭主要訊號喺旋轉矩陣，唔係位置。
+        headYaw = CGFloat(atan2(-transform.columns.2.x, transform.columns.2.z))
+        headPitch = CGFloat(atan2(transform.columns.2.y, transform.columns.2.z))
+        headRoll = CGFloat(atan2(transform.columns.1.x, transform.columns.1.y))
     }
 }
