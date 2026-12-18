@@ -247,6 +247,7 @@ struct ContentView: View {
             .task {
                 await youtube.restoreSession()
                 refreshStatus()
+                camera.streamOrientation = settings.orientation
                 if settings.cameraOverlayEnabled { camera.start() }
             }
             .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
@@ -259,7 +260,7 @@ struct ContentView: View {
                     refreshStatus()
                 }
             }
-            .onChange(of: settings.orientation) { _, _ in save() }
+            .onChange(of: settings.orientation) { _, new in save(); camera.streamOrientation = new }
             .onChange(of: settings.audioMode) { _, _ in save() }
             .onChange(of: settings.cameraOverlayEnabled) { _, enabled in
                 save()

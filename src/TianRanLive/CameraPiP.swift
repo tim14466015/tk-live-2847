@@ -18,6 +18,10 @@ final class CameraPiPManager: NSObject, ObservableObject {
     @Published var cameraPosition: AVCaptureDevice.Position =
         CameraPiPManager.savedCameraPosition()
     @Published var isSwitchingCamera = false
+    /// 直播方向：橫式時鏡頭 buffer 唔旋轉，小窗先係橫向闊畫面。
+    var streamOrientation: LiveOrientation = .portrait {
+        didSet { sessionQueue.async { [weak self] in self?.applyConnectionSettings(position: self?.cameraPosition ?? .front) } }
+    }
     /// 小窗模式：真人鏡頭 / VTuber 2D 簡單版 / VTuber 2D 進階版，用戶手動揀。
     @Published var vtuberMode: VTuberMode = .real {
         didSet { applyVTuberMode() }
@@ -189,8 +193,9 @@ final class CameraPiPManager: NSObject, ObservableObject {
     private func applyConnectionSettings(position: AVCaptureDevice.Position) {
         guard let connection = videoOutput?.connection(with: .video)
         else { return }
-        if connection.isVideoRotationAngleSupported(90) {
-            connection.videoRotationAngle = 90
+        let angle: CGFloat = streamOrientation == .landscape ? 0 : 90
+        if connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
         }
         if connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false

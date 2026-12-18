@@ -1,3 +1,4 @@
+import CoreImage
 import CoreMedia
 import HaishinKit
 import ReplayKit
@@ -131,6 +132,46 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         }
     }
 
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
+    /// ReplayKit 畫面 buffer 永遠係直式尺寸，橫式靠 orientation 標記。
+    /// passthrough 唔理標記，直播就會變窄直畫面；呢度按標記真旋轉像素。
+    private func rotatedIfNeeded(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer {
+        guard settings.orientation == .landscape,
+              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+              CVPixelBufferGetHeight(pixelBuffer) > CVPixelBufferGetWidth(pixelBuffer)
+        else { return sampleBuffer }
+        let orientationValue = (CMGetAttachment(
+            sampleBuffer, key: RPVideoSampleOrientationKey as CFString,
+            attachmentModeOut: nil) as? NSNumber)?.uint32Value ?? 6
+        let orientation = CGImagePropertyOrientation(rawValue: orientationValue) ?? .right
+        let image = CIImage(cvPixelBuffer: pixelBuffer).oriented(orientation)
+        let width = Int(image.extent.width), height = Int(image.extent.height)
+        var output: CVPixelBuffer?
+        let attrs: [String: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as CFDictionary]
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height,
+                                  kCVPixelFormatType_32BGRA, attrs as CFDictionary,
+                                  &output) == kCVReturnSuccess, let output
+        else { return sampleBuffer }
+        ciContext.render(image, to: output)
+        var format: CMVideoFormatDescription?
+        CMVideoFormatDescriptionCreateForImageBuffer(
+            allocator: kCFAllocatorDefault, imageBuffer: output,
+            formatDescriptionOut: &format)
+        guard let format else { return sampleBuffer }
+        var timing = CMSampleTimingInfo(
+            duration: CMSampleBufferGetDuration(sampleBuffer),
+            presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+            decodeTimeStamp: .invalid)
+        var rotated: CMSampleBuffer?
+        CMSampleBufferCreateReadyWithImageBuffer(
+            allocator: kCFAllocatorDefault, imageBuffer: output,
+            formatDescription: format, sampleTiming: &timing,
+            sampleBufferOut: &rotated)
+        return rotated ?? sampleBuffer
+    }
+
     override func broadcastPaused() {
         isPaused = true
         SharedStore.saveStatus(BroadcastStatus(state: "paused", message: nil, updatedAt: Date()))
@@ -169,7 +210,8 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         pollMuteState(mixer: mixer)
         switch sampleBufferType {
         case .video:
-            Task { await mixer.append(sampleBuffer) }
+            let buffer = rotatedIfNeeded(sampleBuffer)
+            Task { await mixer.append(buffer) }
         case .audioMic:
             guard settings.audioMode != .appOnly else { return }
             Task { await mixer.append(sampleBuffer, track: 0) }
