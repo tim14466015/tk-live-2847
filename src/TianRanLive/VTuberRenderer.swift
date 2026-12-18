@@ -72,47 +72,33 @@ final class VTuberRenderer {
                 UIColor(hue: 0.08 + hue * 0.06, saturation: 0.9, brightness: 1, alpha: 0.35).setFill()
                 ctx.cgContext.fillEllipse(in: CGRect(x: 30, y: 90, width: 300, height: 300))
             }
-            // 角色動作
-            let bob = CGFloat(sin(t * 2.4)) * 4 + (capture?.headBob ?? 0) * 30 + (capture?.headPitch ?? 0) * 55
-            let sway = (capture?.headSway ?? 0) * 45 + (capture?.headYaw ?? 0) * 80 + (capture?.tilt ?? 0) * 30
-            let squash = 1 + CGFloat(sin(t * 2.4)) * 0.012
-            let rotation = (capture?.headRoll ?? 0) * 0.7 + (capture?.tilt ?? 0) * 0.12
+            // 角色動作（v0.4.9 暫時版）：成個上半身輕搖，唔分開擰頭，
+            // 避免頭層切口令條頸斷開。分層圖重畫好先恢復獨立擰頭。
+            func clamp(_ v: CGFloat, _ limit: CGFloat) -> CGFloat { max(-limit, min(limit, v)) }
+            let bob = clamp(CGFloat(sin(t * 2.4)) * 2 + (capture?.headBob ?? 0) * 8 + (capture?.headPitch ?? 0) * 12, 7)
+            let sway = clamp((capture?.headSway ?? 0) * 10 + (capture?.headYaw ?? 0) * 16 + (capture?.tilt ?? 0) * 8, 10)
+            let rotation = clamp((capture?.headRoll ?? 0) * 0.10 + (capture?.tilt ?? 0) * 0.04, 0.035)
             let speaking = (capture?.voiceEnabled == true || capture?.faceEnabled == true) ? (capture?.mouthOpen ?? false) : sin(t * 9.0) > 0
-            if let baseImage, let head = speaking ? headOpen : headClosed {
-                // 分層骨架：車廂+身體+軚盤固定，個頭獨立擰/點/側。
+            if let character = speaking ? openImage : closedImage {
                 // 填滿小窗高度，唔好右邊留黑；闊度輕微裁邊。
-                let vh: CGFloat = size.height
-                let vw = vh * baseImage.size.width / baseImage.size.height
-                let breathe = 1 + CGFloat(sin(t * 2.0)) * 0.004
-                let rect = CGRect(x: (size.width - vw * breathe) / 2,
-                                  y: (size.height - vh) / 2 + CGFloat(sin(t * 2.0)) * 1.5,
-                                  width: vw * breathe, height: vh)
-                baseImage.draw(in: rect)
-                let pivotX = rect.minX + rect.width * 0.57
-                let pivotY = rect.minY + rect.height * 0.44
-                let headDX = (capture?.headYaw ?? 0) * 38 + (capture?.headSway ?? 0) * 14
-                let headDY = (capture?.headPitch ?? 0) * 30 + (capture?.headBob ?? 0) * 10
-                let headRoll = (capture?.headRoll ?? 0) * 0.65 + (capture?.tilt ?? 0) * 0.08
-                let turnSquash = 1 - min(abs(capture?.headYaw ?? 0), 0.7) * 0.22
-                ctx.cgContext.saveGState()
-                ctx.cgContext.translateBy(x: pivotX + headDX, y: pivotY + headDY)
-                ctx.cgContext.rotate(by: headRoll)
-                ctx.cgContext.scaleBy(x: turnSquash, y: 1)
-                ctx.cgContext.translateBy(x: -pivotX, y: -pivotY)
-                head.draw(in: rect)
-                ctx.cgContext.restoreGState()
-                if let handImage, capture?.handSeen == true {
-                    let handDX = ((capture?.handX ?? 0.5) - 0.5) * 70
-                    let handDY = (0.5 - (capture?.handY ?? 0.5)) * 70
-                    handImage.draw(in: rect.offsetBy(dx: handDX, dy: handDY))
-                }
-            } else if let van = speaking ? openImage : closedImage {
-                let vw: CGFloat = 330
-                let vh = vw * van.size.height / van.size.width
+                let vh: CGFloat = size.height * 1.04
+                let vw = vh * character.size.width / character.size.height
                 let rect = CGRect(x: (size.width - vw) / 2 + sway,
                                   y: (size.height - vh) / 2 + bob,
-                                  width: vw, height: vh * squash)
-                van.draw(in: rect)
+                                  width: vw, height: vh)
+                let pivotX = rect.minX + rect.width * 0.55
+                let pivotY = rect.minY + rect.height * 0.75
+                ctx.cgContext.saveGState()
+                ctx.cgContext.translateBy(x: pivotX, y: pivotY)
+                ctx.cgContext.rotate(by: rotation)
+                ctx.cgContext.translateBy(x: -pivotX, y: -pivotY)
+                character.draw(in: rect)
+                ctx.cgContext.restoreGState()
+                if let handImage, capture?.handSeen == true {
+                    let handDX = clamp(((capture?.handX ?? 0.5) - 0.5) * 36, 18)
+                    let handDY = clamp((0.5 - (capture?.handY ?? 0.5)) * 36, 18)
+                    handImage.draw(in: rect.offsetBy(dx: handDX, dy: handDY))
+                }
             }
             // 完全眯眯眼，唔使眨眼動畫。
             if mode == .advanced {
