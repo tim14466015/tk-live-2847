@@ -109,7 +109,9 @@ final class VTuberRenderer {
         var pixelBuffer: CVPixelBuffer?
         let attrs: [String: Any] = [
             kCVPixelBufferCGImageCompatibilityKey as String: true,
-            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as CFDictionary,
+            kCVPixelBufferMetalCompatibilityKey as String: true
         ]
         guard CVPixelBufferCreate(kCFAllocatorDefault, width, height,
                                   kCVPixelFormatType_32BGRA, attrs as CFDictionary,
@@ -138,6 +140,12 @@ final class VTuberRenderer {
             allocator: kCFAllocatorDefault, imageBuffer: buffer,
             formatDescription: format, sampleTiming: &timing,
             sampleBufferOut: &sampleBuffer)
+        if let sampleBuffer,
+           let attachments = CMSampleBufferGetSampleAttachmentsArray(
+               sampleBuffer, createIfNecessary: true) as? [NSMutableDictionary],
+           let first = attachments.first {
+            first[kCMSampleAttachmentKey_DisplayImmediately as String] = true
+        }
         return sampleBuffer
     }
 }
