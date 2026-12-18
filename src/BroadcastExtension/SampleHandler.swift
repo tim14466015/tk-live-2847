@@ -47,7 +47,7 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
 
         var videoSettings = await stream.videoSettings
         let is1080 = settings.videoQuality == .fullHD1080
-        videoSettings.videoSize = settings.orientation == .portrait
+        videoSettings.videoSize = settings.orientation != .landscape
             ? (is1080 ? CGSize(width: 1080, height: 1920)
                       : CGSize(width: 720, height: 1280))
             : (is1080 ? CGSize(width: 1920, height: 1080)
@@ -137,10 +137,12 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     /// ReplayKit 畫面 buffer 永遠係直式尺寸，橫式靠 orientation 標記。
     /// passthrough 唔理標記，直播就會變窄直畫面；呢度按標記真旋轉像素。
     private func rotatedIfNeeded(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer {
-        guard settings.orientation == .landscape,
-              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
-              CVPixelBufferGetHeight(pixelBuffer) > CVPixelBufferGetWidth(pixelBuffer)
+        guard settings.orientation != .system,
+              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
         else { return sampleBuffer }
+        let bufferIsPortrait = CVPixelBufferGetHeight(pixelBuffer) > CVPixelBufferGetWidth(pixelBuffer)
+        let wantLandscape = settings.orientation == .landscape
+        guard bufferIsPortrait == wantLandscape else { return sampleBuffer }
         let orientationValue = (CMGetAttachment(
             sampleBuffer, key: RPVideoSampleOrientationKey as CFString,
             attachmentModeOut: nil) as? NSNumber)?.uint32Value ?? 6

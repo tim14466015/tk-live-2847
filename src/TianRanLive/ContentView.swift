@@ -115,6 +115,9 @@ struct ContentView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    Text("揀直式或橫式就唔跟系統，手機點拎都用揀咗嘅方向出畫面。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    .pickerStyle(.segmented)
 
                     Toggle("鏡頭小畫面", isOn: $settings.cameraOverlayEnabled)
 
