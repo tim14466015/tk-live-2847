@@ -25,6 +25,7 @@ final class VTuberRenderer {
     private let baseImage: UIImage? = VTuberRenderer.load("vtuber-base")
     private let headClosed: UIImage? = VTuberRenderer.load("vtuber-head-closed")
     private let headOpen: UIImage? = VTuberRenderer.load("vtuber-head-open")
+    private let handImage: UIImage? = VTuberRenderer.load("vtuber-hand")
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png") else { return nil }
         return UIImage(contentsOfFile: url.path)
@@ -100,6 +101,11 @@ final class VTuberRenderer {
                 ctx.cgContext.translateBy(x: -pivotX, y: -pivotY)
                 head.draw(in: rect)
                 ctx.cgContext.restoreGState()
+                if let handImage, capture?.handSeen == true {
+                    let handDX = ((capture?.handX ?? 0.5) - 0.5) * 70
+                    let handDY = (0.5 - (capture?.handY ?? 0.5)) * 70
+                    handImage.draw(in: rect.offsetBy(dx: handDX, dy: handDY))
+                }
             } else if let van = speaking ? openImage : closedImage {
                 let vw: CGFloat = 330
                 let vh = vw * van.size.height / van.size.width

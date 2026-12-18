@@ -2,6 +2,7 @@ import ARKit
 import AVFoundation
 import CoreMotion
 import Foundation
+import Vision
 
 /// VTuber 動作捕捉三開關，用戶自由選擇開邊個：
 /// 1. 面部捕捉：ARKit 追蹤擰頭同張嘴（要前置鏡頭對住面）
@@ -11,6 +12,7 @@ final class MotionCapture: NSObject, ObservableObject {
     @Published var faceEnabled = false { didSet { updateFace() } }
     @Published var voiceEnabled = false { didSet { updateVoice() } }
     @Published var gyroEnabled = false { didSet { updateGyro() } }
+    @Published var handEnabled = false
 
     // 捕捉結果，renderer 每幀讀
     var mouthOpen = false
@@ -20,6 +22,10 @@ final class MotionCapture: NSObject, ObservableObject {
     var headYaw: CGFloat = 0    // 擰頭左右（弧度）
     var headPitch: CGFloat = 0  // 點頭上下
     var headRoll: CGFloat = 0   // 側頭
+    var handX: CGFloat = 0.5    // 手腕位置 0...1
+    var handY: CGFloat = 0.5
+    var handSeen = false
+    private var lastHandCheck = Date.distantPast
 
     private var arSession: ARSession?
     private var recorder: AVAudioRecorder?
@@ -84,6 +90,21 @@ final class MotionCapture: NSObject, ObservableObject {
 }
 
 extension MotionCapture: ARSessionDelegate {
+    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        guard handEnabled, Date().timeIntervalSince(lastHandCheck) > 0.12 else { return }
+        lastHandCheck = Date()
+        let request = VNDetectHumanHandPoseRequest()
+        request.maximumHandCount = 1
+        let handler = VNImageRequestHandler(cvPixelBuffer: frame.capturedImage, orientation: .leftMirrored)
+        try? handler.perform([request])
+        guard let observation = request.results?.first,
+              let wrist = try? observation.recognizedPoint(.wrist),
+              wrist.confidence > 0.3 else { handSeen = false; return }
+        handSeen = true
+        handX += (CGFloat(wrist.location.x) - handX) * 0.4
+        handY += (CGFloat(wrist.location.y) - handY) * 0.4
+    }
+
     func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
         guard let face = anchors.compactMap({ $0 as? ARFaceAnchor }).first else { return }
         if let jaw = face.blendShapes[.jawOpen]?.floatValue {

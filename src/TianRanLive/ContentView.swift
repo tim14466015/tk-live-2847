@@ -139,6 +139,13 @@ struct ContentView: View {
                         }
                     Toggle("動作捕捉：聲音開口", isOn: $camera.motionCapture.voiceEnabled)
                     Toggle("動作捕捉：轉彎感應", isOn: $camera.motionCapture.gyroEnabled)
+                    Toggle("動作捕捉：手部追蹤", isOn: $camera.motionCapture.handEnabled)
+                        .onChange(of: camera.motionCapture.handEnabled) { _, enabled in
+                            if enabled {
+                                camera.motionCapture.faceEnabled = true
+                                if camera.vtuberMode == .real { camera.vtuberMode = .simple }
+                            }
+                        }
 
                     Picker("小窗模式", selection: $camera.vtuberMode) {
                         ForEach(VTuberMode.allCases) { mode in
