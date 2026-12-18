@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.4.5"
-    CURRENT_PROJECT_VERSION: "19"
+    MARKETING_VERSION: "0.4.6"
+    CURRENT_PROJECT_VERSION: "20"
 packages:
   HaishinKit:
     url: https://github.com/HaishinKit/HaishinKit.swift
@@ -23,6 +23,8 @@ targets:
       path: TianRanLive/Info.plist
       properties:
         CFBundleDisplayName: Live King
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: Live King 會用前置或後置鏡頭顯示直播小畫面。
         NSMicrophoneUsageDescription: Live King 會用咪高峰收錄你的聲音作直播。
         UILaunchStoryboardName: ""
@@ -62,6 +64,8 @@ targets:
       path: BroadcastExtension/Info.plist
       properties:
         CFBundleDisplayName: Live King
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
