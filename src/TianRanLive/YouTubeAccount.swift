@@ -198,7 +198,7 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
         guard let broadcastID = broadcast["id"] as? String else {
             throw LiveError.api("建立直播失敗，請確認頻道已啟用直播功能。")
         }
-        // 標籤同封面圖係錦上添花：寫唔入只提示，唔好阻住開播，
+        // 標籤係錦上添花：寫唔入只提示，唔好阻住開播，
         // 亦唔好因為佢哋失敗而留低一個冇綁串流嘅 broadcast 要用戶重試。
         var metadataWarnings: [String] = []
         if !tagList.isEmpty {
@@ -210,12 +210,6 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
                 metadataWarnings.append(
                     "標籤寫唔入 YouTube（\((error as? LocalizedError)?.errorDescription ?? "未知錯誤")），唔影響開播。")
             }
-        }
-        do {
-            try await uploadThumbnail(videoID: broadcastID, token: token)
-        } catch {
-            metadataWarnings.append(
-                "封面圖上傳唔到（\((error as? LocalizedError)?.errorDescription ?? "未知錯誤")），唔影響開播；自訂封面需要頻道完成電話驗證。")
         }
         let streamBody: [String: Any] = [
             "snippet": ["title": "天然直播串流"],
@@ -281,32 +275,6 @@ final class YouTubeAccountService: NSObject, ObservableObject, ASWebAuthenticati
             method: "PUT",
             body: ["id": videoID, "snippet": snippet],
             token: token)
-    }
-
-    /// 上傳 App 內置封面圖做直播封面（thumbnails.set，broadcast ID 即係 video ID）。
-    private func uploadThumbnail(videoID: String, token: String) async throws {
-        guard let url = Bundle.main.url(forResource: "live-thumbnail", withExtension: "png"),
-              let imageData = try? Data(contentsOf: url), !imageData.isEmpty else {
-            throw LiveError.api("App 入面搵唔到封面圖檔")
-        }
-        var components = URLComponents(
-            string: "https://www.googleapis.com/upload/youtube/v3/thumbnails/set")!
-        components.queryItems = [
-            URLQueryItem(name: "videoId", value: videoID),
-            URLQueryItem(name: "uploadType", value: "media")
-        ]
-        var request = URLRequest(url: components.url!)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("image/png", forHTTPHeaderField: "Content-Type")
-        request.httpBody = imageData
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            let apiError = (json["error"] as? [String: Any])?["message"] as? String
-            throw LiveError.api(apiError ?? "YouTube 錯誤（\(status)）")
-        }
     }
 
     enum GoLiveResult {
