@@ -26,6 +26,23 @@ final class VTuberRenderer {
     private let headClosed: UIImage? = VTuberRenderer.load("vtuber-head-closed")
     private let headOpen: UIImage? = VTuberRenderer.load("vtuber-head-open")
     private let handImage: UIImage? = VTuberRenderer.load("vtuber-hand")
+    // 進階版扭曲法資產（爸B逐格驗收 v34 參數）：車廂背景、頭部輪廓、背景範圍。
+    private lazy var warpClosed: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-closed"), width: width, height: height)
+    private lazy var warpOpen: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-open"), width: width, height: height)
+    private lazy var warpCabin: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-cabin"), width: width, height: height)
+    private lazy var warpHeadMask: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-head-mask"), width: width, height: height)
+    private lazy var warpBgMask: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-bg-mask"), width: width, height: height)
+    private static func pixels(_ image: UIImage?, width: Int, height: Int) -> [UInt8]? {
+        guard let cg = image?.cgImage else { return nil }
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        guard let ctx = CGContext(data: &data, width: width, height: height, bitsPerComponent: 8,
+                                  bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // 填滿高度、左右輕微裁邊，同簡單版構圖一致。
+        let vw = CGFloat(height) * CGFloat(cg.width) / CGFloat(cg.height)
+        ctx.draw(cg, in: CGRect(x: (CGFloat(width) - vw) / 2, y: 0, width: vw, height: CGFloat(height)))
+        return data
+    }
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png") else { return nil }
         return UIImage(contentsOfFile: url.path)
@@ -59,19 +76,88 @@ final class VTuberRenderer {
         timer = nil
     }
 
+    /// 進階版：連續扭曲。頭部剛性跟面部追蹤、頸部拉伸、衣領同背景固定；
+    /// 手部細幅度繞軚盤中心轉，順住弧線上落。參數跟爸B驗收嘅 v34 預覽一致。
+    private func warpImage(t: Double) -> UIImage? {
+        let speaking = (capture?.voiceEnabled == true || capture?.faceEnabled == true) ? (capture?.mouthOpen ?? false) : sin(t * 9.0) > 0
+        guard let src = speaking ? warpOpen : warpClosed,
+              let cabin = warpCabin, let headMask = warpHeadMask, let bgMask = warpBgMask else { return nil }
+        func clamp(_ v: Double, _ limit: Double) -> Double { max(-limit, min(limit, v)) }
+        let headAngle = capture?.faceEnabled == true
+            ? clamp(Double(capture?.headRoll ?? 0) * 0.35 + Double(capture?.tilt ?? 0) * 0.10, 0.114)
+            : sin(t * 1.4) * 0.06
+        let headYaw = capture?.faceEnabled == true
+            ? clamp(Double(capture?.headYaw ?? 0) * 14 + Double(capture?.headSway ?? 0) * 8, 4)
+            : sin(t * 1.4) * 3
+        let handAngle = capture?.handSeen == true
+            ? clamp((Double(capture?.handX ?? 0.5) - 0.5) * 0.24, 0.061)
+            : sin(t * 1.1) * 0.03
+        let W = width, H = height
+        var out = [UInt8](repeating: 255, count: W * H * 4)
+        let pivotX = Double(W) * 0.57, pivotY = Double(H) * 0.50
+        let wheelX = Double(W) * 0.86, wheelY = Double(H) * 1.13
+        func sample(_ data: [UInt8], _ sx: Double, _ sy: Double, _ ch: Int) -> Double {
+            let x = min(max(sx, 0), Double(W - 1)), y = min(max(sy, 0), Double(H - 1))
+            let x0 = Int(x), y0 = Int(y)
+            let x1 = min(x0 + 1, W - 1), y1 = min(y0 + 1, H - 1)
+            let fx = x - Double(x0), fy = y - Double(y0)
+            let a = Double(data[(y0 * W + x0) * 4 + ch]), b = Double(data[(y0 * W + x1) * 4 + ch])
+            let c = Double(data[(y1 * W + x0) * 4 + ch]), d = Double(data[(y1 * W + x1) * 4 + ch])
+            return a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy
+        }
+        for y in 0..<H {
+            let yn = Double(y) / Double(H)
+            var wHead = min(max((0.52 - yn) / 0.10, 0), 1)
+            wHead = wHead * wHead * (3 - 2 * wHead)
+            let handCut = min(max((Double(y) - Double(H) * 0.51) / (Double(H) * 0.16), 0), 1)
+            for x in 0..<W {
+                let dx = Double(x) - pivotX - headYaw * wHead
+                let dy = Double(y) - pivotY
+                let a = -headAngle * wHead
+                let sx = pivotX + dx * cos(a) - dy * sin(a) + headYaw * wHead
+                let sy = pivotY + dx * sin(a) + dy * cos(a)
+                let hm = sample(headMask, sx, sy, 0) / 255
+                let bgm = Double(bgMask[(y * W + x) * 4]) / 255
+                // 手部扭曲：繞軚盤中心、只限下半身、細幅度。
+                let gdx = (Double(x) - Double(W) * 0.32) / (Double(W) * 0.39)
+                let gdy = (Double(y) - Double(H) * 0.76) / (Double(H) * 0.31)
+                let hw = exp(-(gdx * gdx + gdy * gdy)) * handCut
+                let ha = -handAngle * hw
+                let hdx = Double(x) - wheelX, hdy = Double(y) - wheelY
+                let hsx = wheelX + hdx * cos(ha) - hdy * sin(ha)
+                let hsy = wheelY + hdx * sin(ha) + hdy * cos(ha)
+                for ch in 0..<3 {
+                    let canvas = Double(src[(y * W + x) * 4 + ch]) * (1 - bgm)
+                        + Double(cabin[(y * W + x) * 4 + ch]) * bgm
+                    var v = canvas * (1 - hm) + sample(src, sx, sy, ch) * hm
+                    // 手部扭曲喺合成圖上面連續做，唔切手。
+                    let hv = sample(src, hsx, hsy, ch) * (1 - bgm)
+                        + Double(cabin[(y * W + x) * 4 + ch]) * bgm
+                    let blend = min(hw * 1.6, 1)
+                    v = v * (1 - blend) + hv * blend
+                    out[(y * W + x) * 4 + ch] = UInt8(min(max(v, 0), 255))
+                }
+            }
+        }
+        guard let ctx = CGContext(data: &out, width: W, height: H, bitsPerComponent: 8,
+                                  bytesPerRow: W * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let cg = ctx.makeImage() else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
     private func makeFrame(mode: VTuberMode) -> CMSampleBuffer? {
         let t = Date().timeIntervalSince(startDate)
+        if mode == .advanced, let image = warpImage(t: t) {
+            frameIndex += 1
+            return Self.sampleBuffer(from: image, width: width, height: height, frame: frameIndex)
+        }
         let size = CGSize(width: width, height: height)
         let renderer = UIGraphicsImageRenderer(size: size)
         let image = renderer.image { ctx in
             // 背景：黃底（同品牌一致），進階版加漸變光暈
             UIColor(red: 0.08, green: 0.08, blue: 0.11, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
-            if mode == .advanced {
-                let hue = CGFloat((sin(t * 0.7) + 1) / 2)
-                UIColor(hue: 0.08 + hue * 0.06, saturation: 0.9, brightness: 1, alpha: 0.35).setFill()
-                ctx.cgContext.fillEllipse(in: CGRect(x: 30, y: 90, width: 300, height: 300))
-            }
             // 角色動作（v0.4.9 暫時版）：成個上半身輕搖，唔分開擰頭，
             // 避免頭層切口令條頸斷開。分層圖重畫好先恢復獨立擰頭。
             func clamp(_ v: CGFloat, _ limit: CGFloat) -> CGFloat { max(-limit, min(limit, v)) }
@@ -101,24 +187,6 @@ final class VTuberRenderer {
                 }
             }
             // 完全眯眯眼，唔使眨眼動畫。
-            if mode == .advanced {
-                // 星星粒子
-                UIColor.white.setFill()
-                for i in 0..<10 {
-                    let phase = t * 1.5 + Double(i) * 0.9
-                    let x = CGFloat((sin(phase) + 1) / 2) * size.width
-                    let y = CGFloat((cos(phase * 1.3) + 1) / 2) * size.height
-                    ctx.cgContext.fillEllipse(in: CGRect(x: x, y: y, width: 8, height: 8))
-                }
-                // 底部 LIVE 標誌
-                UIColor.systemRed.setFill()
-                let badge = CGRect(x: 124, y: 409, width: 112, height: 39)
-                UIBezierPath(roundedRect: badge, cornerRadius: 19).fill()
-                let text = "● LIVE" as NSString
-                text.draw(in: badge.insetBy(dx: 14, dy: 7),
-                          withAttributes: [.font: UIFont.boldSystemFont(ofSize: 21),
-                                           .foregroundColor: UIColor.white])
-            }
         }
         frameIndex += 1
         return Self.sampleBuffer(from: image, width: width, height: height, frame: frameIndex)
