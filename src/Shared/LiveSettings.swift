@@ -3,10 +3,9 @@ import Foundation
 enum LiveOrientation: String, Codable, CaseIterable, Identifiable {
     case portrait
     case landscape
-    case system
 
     var id: String { rawValue }
-    var title: String { self == .portrait ? "直式" : (self == .landscape ? "橫式" : "跟隨系統") }
+    var title: String { self == .portrait ? "直式" : "橫式" }
 }
 
 enum AudioMode: String, Codable, CaseIterable, Identifiable {

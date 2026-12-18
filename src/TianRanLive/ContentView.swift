@@ -115,7 +115,7 @@ struct ContentView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    Text("揀直式或橫式就唔跟系統，手機點拎都用揀咗嘅方向出畫面。")
+                    Text("唔跟系統：揀直式出直畫面，揀橫式出橫畫面，手機點拎都一樣。")
                         .font(.footnote).foregroundStyle(.secondary)
                     .pickerStyle(.segmented)
 
