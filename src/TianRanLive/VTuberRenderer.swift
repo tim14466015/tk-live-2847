@@ -22,6 +22,9 @@ final class VTuberRenderer {
     private let height = 480
     private let closedImage: UIImage? = VTuberRenderer.load("vtuber-closed")
     private let openImage: UIImage? = VTuberRenderer.load("vtuber-open")
+    private let baseImage: UIImage? = VTuberRenderer.load("vtuber-base")
+    private let headClosed: UIImage? = VTuberRenderer.load("vtuber-head-closed")
+    private let headOpen: UIImage? = VTuberRenderer.load("vtuber-head-open")
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png") else { return nil }
         return UIImage(contentsOfFile: url.path)
@@ -74,18 +77,35 @@ final class VTuberRenderer {
             let squash = 1 + CGFloat(sin(t * 2.4)) * 0.012
             let rotation = (capture?.headRoll ?? 0) * 0.7 + (capture?.tilt ?? 0) * 0.12
             let speaking = (capture?.voiceEnabled == true || capture?.faceEnabled == true) ? (capture?.mouthOpen ?? false) : sin(t * 9.0) > 0
-            if let van = speaking ? openImage : closedImage {
+            if let baseImage, let head = speaking ? headOpen : headClosed {
+                // 分層骨架：車廂+身體+軚盤固定，個頭獨立擰/點/側。
+                let vw: CGFloat = 360
+                let vh = vw * baseImage.size.height / baseImage.size.width
+                let breathe = 1 + CGFloat(sin(t * 2.0)) * 0.004
+                let rect = CGRect(x: (size.width - vw * breathe) / 2,
+                                  y: (size.height - vh) / 2 + CGFloat(sin(t * 2.0)) * 1.5,
+                                  width: vw * breathe, height: vh)
+                baseImage.draw(in: rect)
+                let pivotX = rect.minX + rect.width * 0.57
+                let pivotY = rect.minY + rect.height * 0.44
+                let headDX = (capture?.headYaw ?? 0) * 38 + (capture?.headSway ?? 0) * 14
+                let headDY = (capture?.headPitch ?? 0) * 30 + (capture?.headBob ?? 0) * 10
+                let headRoll = (capture?.headRoll ?? 0) * 0.65 + (capture?.tilt ?? 0) * 0.08
+                let turnSquash = 1 - min(abs(capture?.headYaw ?? 0), 0.7) * 0.22
+                ctx.cgContext.saveGState()
+                ctx.cgContext.translateBy(x: pivotX + headDX, y: pivotY + headDY)
+                ctx.cgContext.rotate(by: headRoll)
+                ctx.cgContext.scaleBy(x: turnSquash, y: 1)
+                ctx.cgContext.translateBy(x: -pivotX, y: -pivotY)
+                head.draw(in: rect)
+                ctx.cgContext.restoreGState()
+            } else if let van = speaking ? openImage : closedImage {
                 let vw: CGFloat = 330
                 let vh = vw * van.size.height / van.size.width
                 let rect = CGRect(x: (size.width - vw) / 2 + sway,
                                   y: (size.height - vh) / 2 + bob,
                                   width: vw, height: vh * squash)
-                ctx.cgContext.saveGState()
-                ctx.cgContext.translateBy(x: size.width / 2 + sway, y: size.height / 2 + bob)
-                ctx.cgContext.rotate(by: rotation)
-                ctx.cgContext.translateBy(x: -(size.width / 2 + sway), y: -(size.height / 2 + bob))
                 van.draw(in: rect)
-                ctx.cgContext.restoreGState()
             }
             // 完全眯眯眼，唔使眨眼動畫。
             if mode == .advanced {
