@@ -61,6 +61,38 @@ final class CameraPiPManager: NSObject, ObservableObject {
     private var configured = false
     private var currentInput: AVCaptureDeviceInput?
     private var videoOutput: AVCaptureVideoDataOutput?
+    /// 無聲保活播放器：離開 App 後 iOS 會凍結主 App，VTuber renderer
+    /// 個 timer 停咗，小窗文太就定格。播緊無聲 audio（audio 背景模式）
+    /// 先可以令 App 喺背景繼續畫 VTuber。
+    private var keepAlivePlayer: AVAudioPlayer?
+
+    private func startKeepAlive() {
+        guard keepAlivePlayer == nil else { return }
+        // 1 秒 8kHz 16-bit 單聲道無聲 WAV，循環播放。
+        var data = Data()
+        let sampleRate = 8000
+        let byteCount = sampleRate * 2
+        func append32(_ v: UInt32) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 4)) }
+        func append16(_ v: UInt16) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 2)) }
+        data.append("RIFF".data(using: .ascii)!)
+        append32(UInt32(36 + byteCount))
+        data.append("WAVEfmt ".data(using: .ascii)!)
+        append32(16); append16(1); append16(1)
+        append32(UInt32(sampleRate)); append32(UInt32(sampleRate * 2))
+        append16(2); append16(16)
+        data.append("data".data(using: .ascii)!)
+        append32(UInt32(byteCount))
+        data.append(Data(count: byteCount))
+        keepAlivePlayer = try? AVAudioPlayer(data: data)
+        keepAlivePlayer?.numberOfLoops = -1
+        keepAlivePlayer?.volume = 0
+        keepAlivePlayer?.play()
+    }
+
+    private func stopKeepAlive() {
+        keepAlivePlayer?.stop()
+        keepAlivePlayer = nil
+    }
 
     private static let cameraPositionDefaultsKey = "cameraPosition"
 
@@ -83,6 +115,7 @@ final class CameraPiPManager: NSObject, ObservableObject {
             errorMessage = nil
             configureIfNeeded()
             configurePiPIfNeeded()
+            startKeepAlive()
             sessionQueue.async { [session] in
                 if !session.isRunning { session.startRunning() }
             }
@@ -91,6 +124,7 @@ final class CameraPiPManager: NSObject, ObservableObject {
     }
 
     func stop() {
+        stopKeepAlive()
         vtuberRenderer.stop()
         pipController?.stopPictureInPicture()
         sessionQueue.async { [session] in
