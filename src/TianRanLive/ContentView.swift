@@ -155,7 +155,7 @@ struct ContentView: View {
 
                     if settings.cameraOverlayEnabled {
                         CameraPreviewView(manager: camera)
-                            .frame(height: 220)
+                            .frame(height: 150)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                         Button {
                             camera.startPiP()

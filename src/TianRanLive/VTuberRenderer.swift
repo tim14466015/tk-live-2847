@@ -47,8 +47,13 @@ final class VTuberRenderer {
         guard let ctx = CGContext(data: &data, width: width, height: height, bitsPerComponent: 8,
                                   bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        // 填滿成個畫布（cover），直窗裁左右、橫窗裁上下，唔留黑邊。
-        let scale = max(CGFloat(width) / CGFloat(cg.width), CGFloat(height) / CGFloat(cg.height))
+        // 直窗 cover 裁左右；橫窗 fit 全身置中，唔好裁到變大頭相，
+        // 兩邊空位用深色車廂色填，唔留死黑。
+        ctx.setFillColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let scale = width > height
+            ? CGFloat(height) / CGFloat(cg.height)
+            : max(CGFloat(width) / CGFloat(cg.width), CGFloat(height) / CGFloat(cg.height))
         let vw = CGFloat(cg.width) * scale, vh = CGFloat(cg.height) * scale
         ctx.draw(cg, in: CGRect(x: (CGFloat(width) - vw) / 2, y: (CGFloat(height) - vh) / 2, width: vw, height: vh))
         return data

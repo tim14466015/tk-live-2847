@@ -86,8 +86,8 @@ final class CameraPiPManager: NSObject, ObservableObject {
         let orientation = UIDevice.current.orientation
         let flipped: Bool
         switch orientation {
-        case .landscapeRight: flipped = true
-        case .landscapeLeft: flipped = false
+        case .landscapeRight: flipped = false
+        case .landscapeLeft: flipped = true
         default: return
         }
         guard flipped != deviceFlipped else { return }
