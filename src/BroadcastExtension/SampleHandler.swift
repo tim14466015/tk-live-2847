@@ -139,13 +139,13 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     private func rotatedIfNeeded(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
         else { return sampleBuffer }
-        let bufferIsPortrait = CVPixelBufferGetHeight(pixelBuffer) > CVPixelBufferGetWidth(pixelBuffer)
-        let wantLandscape = settings.orientation == .landscape
-        guard bufferIsPortrait == wantLandscape else { return sampleBuffer }
+        // 無論揀直定橫，都要跟 orientation 標記轉正像素：
+        // 電話打橫嗰陣畫面內容係打側塞入直 buffer，唔轉就會成個直播打側。
         let orientationValue = (CMGetAttachment(
             sampleBuffer, key: RPVideoSampleOrientationKey as CFString,
-            attachmentModeOut: nil) as? NSNumber)?.uint32Value ?? 6
-        let orientation = CGImagePropertyOrientation(rawValue: orientationValue) ?? .right
+            attachmentModeOut: nil) as? NSNumber)?.uint32Value ?? 1
+        let orientation = CGImagePropertyOrientation(rawValue: orientationValue) ?? .up
+        guard orientation != .up else { return sampleBuffer }
         let image = CIImage(cvPixelBuffer: pixelBuffer).oriented(orientation)
         let width = Int(image.extent.width), height = Int(image.extent.height)
         var output: CVPixelBuffer?

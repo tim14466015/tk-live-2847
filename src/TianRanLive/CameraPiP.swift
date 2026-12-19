@@ -232,7 +232,7 @@ final class CameraPiPManager: NSObject, ObservableObject {
     private func applyConnectionSettings(position: AVCaptureDevice.Position) {
         guard let connection = videoOutput?.connection(with: .video)
         else { return }
-        let angle: CGFloat = streamOrientation == .landscape ? 0 : 90
+        let angle: CGFloat = streamOrientation == .landscape ? 180 : 270
         if connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
         }
