@@ -70,6 +70,32 @@ final class CameraPiPManager: NSObject, ObservableObject {
     /// 個 timer 停咗，小窗文太就定格。播緊無聲 audio（audio 背景模式）
     /// 先可以令 App 喺背景繼續畫 VTuber。
     private var keepAlivePlayer: AVAudioPlayer?
+    /// 電話打橫時邊邊向上：音量掣向下嗰邊要將鏡頭畫面轉返180度，
+    /// 唔係小窗入面個人會倒轉。方向掣仍然係爸B手動揀，呢度只跟打橫嘅左右邊。
+    private var deviceFlipped = false
+
+    override init() {
+        super.init()
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(deviceOrientationChanged),
+            name: UIDevice.orientationDidChangeNotification, object: nil)
+    }
+
+    @objc private func deviceOrientationChanged() {
+        let orientation = UIDevice.current.orientation
+        let flipped: Bool
+        switch orientation {
+        case .landscapeRight: flipped = true
+        case .landscapeLeft: flipped = false
+        default: return
+        }
+        guard flipped != deviceFlipped else { return }
+        deviceFlipped = flipped
+        sessionQueue.async { [weak self] in
+            self?.applyConnectionSettings(position: self?.cameraPosition ?? .front)
+        }
+    }
 
     private func startKeepAlive() {
         guard keepAlivePlayer == nil else { return }
@@ -232,7 +258,8 @@ final class CameraPiPManager: NSObject, ObservableObject {
     private func applyConnectionSettings(position: AVCaptureDevice.Position) {
         guard let connection = videoOutput?.connection(with: .video)
         else { return }
-        let angle: CGFloat = streamOrientation == .landscape ? 180 : 270
+        let baseAngle: CGFloat = streamOrientation == .landscape ? 180 : 270
+        let angle: CGFloat = deviceFlipped ? (baseAngle + 180).truncatingRemainder(dividingBy: 360) : baseAngle
         if connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
         }
