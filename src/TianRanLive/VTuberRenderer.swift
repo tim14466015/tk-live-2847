@@ -18,8 +18,10 @@ final class VTuberRenderer {
     private let renderQueue = DispatchQueue(label: "liveking.vtuber.render")
     private var startDate = Date()
     private var frameIndex: Int64 = 0
-    private let width = 360
-    private let height = 480
+    /// 小窗方向：橫式小窗用 480×360 畫布，文太先會跟住橫，唔會直圖塞入橫窗留黑邊。
+    var landscape = false { didSet { if landscape != oldValue { warpCache = [:] } } }
+    private var width: Int { landscape ? 480 : 360 }
+    private var height: Int { landscape ? 360 : 480 }
     private let closedImage: UIImage? = VTuberRenderer.load("vtuber-closed")
     private let openImage: UIImage? = VTuberRenderer.load("vtuber-open")
     private let baseImage: UIImage? = VTuberRenderer.load("vtuber-base")
@@ -27,20 +29,28 @@ final class VTuberRenderer {
     private let headOpen: UIImage? = VTuberRenderer.load("vtuber-head-open")
     private let handImage: UIImage? = VTuberRenderer.load("vtuber-hand")
     // 進階版扭曲法資產（爸B逐格驗收 v34 參數）：車廂背景、頭部輪廓、背景範圍。
-    private lazy var warpClosed: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-closed"), width: width, height: height)
-    private lazy var warpOpen: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-open"), width: width, height: height)
-    private lazy var warpCabin: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-cabin"), width: width, height: height)
-    private lazy var warpHeadMask: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-head-mask"), width: width, height: height)
-    private lazy var warpBgMask: [UInt8]? = Self.pixels(VTuberRenderer.load("vtuber-bg-mask"), width: width, height: height)
+    private var warpCache: [String: [UInt8]] = [:]
+    private func warpAsset(_ name: String) -> [UInt8]? {
+        if let cached = warpCache[name] { return cached }
+        guard let data = Self.pixels(VTuberRenderer.load(name), width: width, height: height) else { return nil }
+        warpCache[name] = data
+        return data
+    }
+    private var warpClosed: [UInt8]? { warpAsset("vtuber-closed") }
+    private var warpOpen: [UInt8]? { warpAsset("vtuber-open") }
+    private var warpCabin: [UInt8]? { warpAsset("vtuber-cabin") }
+    private var warpHeadMask: [UInt8]? { warpAsset("vtuber-head-mask") }
+    private var warpBgMask: [UInt8]? { warpAsset("vtuber-bg-mask") }
     private static func pixels(_ image: UIImage?, width: Int, height: Int) -> [UInt8]? {
         guard let cg = image?.cgImage else { return nil }
         var data = [UInt8](repeating: 0, count: width * height * 4)
         guard let ctx = CGContext(data: &data, width: width, height: height, bitsPerComponent: 8,
                                   bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        // 填滿高度、左右輕微裁邊，同簡單版構圖一致。
-        let vw = CGFloat(height) * CGFloat(cg.width) / CGFloat(cg.height)
-        ctx.draw(cg, in: CGRect(x: (CGFloat(width) - vw) / 2, y: 0, width: vw, height: CGFloat(height)))
+        // 填滿成個畫布（cover），直窗裁左右、橫窗裁上下，唔留黑邊。
+        let scale = max(CGFloat(width) / CGFloat(cg.width), CGFloat(height) / CGFloat(cg.height))
+        let vw = CGFloat(cg.width) * scale, vh = CGFloat(cg.height) * scale
+        ctx.draw(cg, in: CGRect(x: (CGFloat(width) - vw) / 2, y: (CGFloat(height) - vh) / 2, width: vw, height: vh))
         return data
     }
     private static func load(_ name: String) -> UIImage? {

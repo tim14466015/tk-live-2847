@@ -20,7 +20,11 @@ final class CameraPiPManager: NSObject, ObservableObject {
     @Published var isSwitchingCamera = false
     /// 直播方向：橫式時鏡頭 buffer 唔旋轉，小窗先係橫向闊畫面。
     var streamOrientation: LiveOrientation = .portrait {
-        didSet { sessionQueue.async { [weak self] in self?.applyConnectionSettings(position: self?.cameraPosition ?? .front) } }
+        didSet {
+            sessionQueue.async { [weak self] in self?.applyConnectionSettings(position: self?.cameraPosition ?? .front) }
+            // 小窗方向變咗，VTuber 畫布要跟住轉橫/直。
+            if vtuberMode != .real { applyVTuberMode() }
+        }
     }
     /// 小窗模式：真人鏡頭 / VTuber 2D 簡單版 / VTuber 2D 進階版，用戶手動揀。
     @Published var vtuberMode: VTuberMode = .real {
@@ -48,6 +52,7 @@ final class CameraPiPManager: NSObject, ObservableObject {
                 if session.isRunning { session.stopRunning() }
             }
             vtuberRenderer.capture = motionCapture
+            vtuberRenderer.landscape = streamOrientation == .landscape
             vtuberRenderer.start(mode: vtuberMode,
                                  layer: displayView.sampleBufferDisplayLayer)
         }
