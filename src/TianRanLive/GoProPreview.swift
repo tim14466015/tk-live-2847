@@ -1,9 +1,10 @@
 import AVFoundation
 import CoreBluetooth
+import CoreMedia
 import Foundation
 import Network
 import SwiftUI
-import VideoToolbox
+import UIKit
 
 /// GoPro HERO7 Black 預覽：藍牙喚醒/配對，Wi-Fi gpControl 開 gpStream，
 /// UDP 8554 MPEG-TS H.264 解碼顯示。唔使開 GoPro App，唔會俾佢拉直。
@@ -30,7 +31,6 @@ final class GoProPreviewManager: NSObject, ObservableObject {
     private var sps: Data?
     private var pps: Data?
     private var formatDesc: CMVideoFormatDescription?
-    private var decompression: VTDecompressionSession?
     private var frameCount: Int64 = 0
 
     override init() {
@@ -232,15 +232,15 @@ final class GoProPreviewManager: NSObject, ObservableObject {
             }
         }
         guard !avcc.isEmpty, let sps, let pps else { return }
-        if formatDesc == nil { makeDecoder(sps: sps, pps: pps) }
-        guard let formatDesc, let decompression else { return }
+        if formatDesc == nil { makeFormat(sps: sps, pps: pps) }
+        guard let formatDesc else { return }
 
         var blockBuffer: CMBlockBuffer?
         let status = CMBlockBufferCreateWithMemoryBlock(
             allocator: kCFAllocatorDefault, memoryBlock: nil,
             blockLength: avcc.count, blockAllocator: kCFAllocatorDefault,
             customBlockSource: nil, offsetToData: 0, dataLength: avcc.count,
-            flags: 0, blockBufferOut: &blockBuffer)
+            flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &blockBuffer)
         guard status == kCMBlockBufferNoErr, let blockBuffer else { return }
         avcc.withUnsafeBytes { raw in
             CMBlockBufferReplaceDataBytes(
@@ -261,14 +261,18 @@ final class GoProPreviewManager: NSObject, ObservableObject {
             sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize,
             sampleBufferOut: &sampleBuffer)
         guard let sampleBuffer else { return }
-        var flags = VTDecodeInfoFlags()
-        VTDecompressionSessionDecodeFrame(
-            decompression, sampleBuffer: sampleBuffer,
-            flags: [.enableAsynchronousDecompression],
-            frameRefcon: nil, infoFlagsOut: &flags)
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(
+            sampleBuffer, createIfNecessary: true) as? [NSMutableDictionary],
+           let first = attachments.first {
+            first[kCMSampleAttachmentKey_DisplayImmediately as String] = true
+        }
+        if displayLayer.sampleBufferRenderer.status == .failed {
+            displayLayer.sampleBufferRenderer.flush()
+        }
+        displayLayer.sampleBufferRenderer.enqueue(sampleBuffer)
     }
 
-    private func makeDecoder(sps: Data, pps: Data) {
+    private func makeFormat(sps: Data, pps: Data) {
         var format: CMVideoFormatDescription?
         let status: OSStatus = sps.withUnsafeBytes { spsRaw in
             pps.withUnsafeBytes { ppsRaw in
@@ -285,50 +289,7 @@ final class GoProPreviewManager: NSObject, ObservableObject {
         }
         guard status == noErr, let format else { return }
         formatDesc = format
-        var session: VTDecompressionSession?
-        let attrs: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as CFDictionary
-        ]
-        var callback = VTDecompressionOutputCallbackRecord(
-            decompressionOutputCallback: { refCon, _, status, _, imageBuffer, pts, duration in
-                guard status == noErr, let imageBuffer, let refCon else { return }
-                let manager = Unmanaged<GoProPreviewManager>.fromOpaque(refCon)
-                    .takeUnretainedValue()
-                manager.enqueue(imageBuffer: imageBuffer, pts: pts, duration: duration)
-            },
-            decompressionOutputRefCon: Unmanaged.passUnretained(self).toOpaque())
-        VTDecompressionSessionCreate(
-            allocator: kCFAllocatorDefault, formatDescription: format,
-            decoderSpecification: nil, imageBufferAttributes: attrs as CFDictionary,
-            outputCallback: &callback, decompressionSessionOut: &session)
-        decompression = session
         DispatchQueue.main.async { self.status = "GoPro 預覽播放中" }
-    }
-
-    private func enqueue(imageBuffer: CVImageBuffer, pts: CMTime, duration: CMTime) {
-        var format: CMVideoFormatDescription?
-        CMVideoFormatDescriptionCreateForImageBuffer(
-            allocator: kCFAllocatorDefault, imageBuffer: imageBuffer,
-            formatDescriptionOut: &format)
-        guard let format else { return }
-        var timing = CMSampleTimingInfo(
-            duration: duration, presentationTimeStamp: pts, decodeTimeStamp: .invalid)
-        var sampleBuffer: CMSampleBuffer?
-        CMSampleBufferCreateReadyWithImageBuffer(
-            allocator: kCFAllocatorDefault, imageBuffer: imageBuffer,
-            formatDescription: format, sampleTiming: &timing,
-            sampleBufferOut: &sampleBuffer)
-        guard let sampleBuffer else { return }
-        if let attachments = CMSampleBufferGetSampleAttachmentsArray(
-            sampleBuffer, createIfNecessary: true) as? [NSMutableDictionary],
-           let first = attachments.first {
-            first[kCMSampleAttachmentKey_DisplayImmediately as String] = true
-        }
-        if displayLayer.sampleBufferRenderer.status == .failed {
-            displayLayer.sampleBufferRenderer.flush()
-        }
-        displayLayer.sampleBufferRenderer.enqueue(sampleBuffer)
     }
 }
 
