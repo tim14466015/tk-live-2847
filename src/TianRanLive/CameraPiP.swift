@@ -77,6 +77,8 @@ final class CameraPiPManager: NSObject, ObservableObject {
     override init() {
         super.init()
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        // 開 App 嗰陣已經打橫嘅話，初始左右邊都要啱，唔好等轉向先更新。
+        deviceFlipped = UIDevice.current.orientation == .landscapeLeft
         NotificationCenter.default.addObserver(
             self, selector: #selector(deviceOrientationChanged),
             name: UIDevice.orientationDidChangeNotification, object: nil)
