@@ -23,13 +23,13 @@ final class VTuberRenderer {
     private var height: Int { landscape ? 270 : 450 }
 
     private static func decode(_ base64: String) -> UIImage? {
-        guard let data = Data(base64Encoded: base64) else { return nil }
+        guard let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters) else { return nil }
         return UIImage(data: data)
     }
-    private lazy var leftClosed = Self.decode(VTuberAssets.leftClosed)
-    private lazy var leftMouth = Self.decode(VTuberAssets.leftMouth)
-    private lazy var rightClosed = Self.decode(VTuberAssets.rightClosed)
-    private lazy var rightMouth = Self.decode(VTuberAssets.rightMouth)
+    private lazy var leftClosed: UIImage? = Self.decode(VTuberAssets.leftClosed)
+    private lazy var leftMouth: UIImage? = Self.decode(VTuberAssets.leftMouth)
+    private lazy var rightClosed: UIImage? = Self.decode(VTuberAssets.rightClosed)
+    private lazy var rightMouth: UIImage? = Self.decode(VTuberAssets.rightMouth)
     /// 預先畫好四格（左/右 × 開口/合口 × 直/橫），每幀直接用，唔使重畫。
     private var frameCache: [String: UIImage] = [:]
 
