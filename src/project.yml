@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.5.7"
-    CURRENT_PROJECT_VERSION: "31"
+    MARKETING_VERSION: "0.5.8"
+    CURRENT_PROJECT_VERSION: "32"
 packages:
   HaishinKit:
     url: https://github.com/HaishinKit/HaishinKit.swift
