@@ -13,9 +13,9 @@ public class MainActivity extends Activity{
  String ultraId="2",wideId="0",frontId="1",rearId="0";float zoom=1f;boolean pipOn=true,swapped=false;
  Renderer renderer;volatile boolean live=false;Rtmp rtmp;MediaCodec venc,aenc;AudioRecord mic;
  Thread vThread,aThread;long liveStart=0;volatile long bytesSent=0;Handler ui=new Handler(Looper.getMainLooper());
- SharedPreferences prefs;
+ SharedPreferences prefs;YouTubeAuth yt;String privacy="unlisted";Button loginBtn,visBtn;
 
- protected void onCreate(Bundle b){super.onCreate(b);prefs=getSharedPreferences("kaigong",MODE_PRIVATE);
+ protected void onCreate(Bundle b){super.onCreate(b);prefs=getSharedPreferences("kaigong",MODE_PRIVATE);yt=new YouTubeAuth(prefs);privacy=prefs.getString("privacy","unlisted");
   FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
   renderer=new Renderer();glView=new GLSurfaceView(this);glView.setEGLContextClientVersion(2);
   glView.setRenderer(renderer);glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
@@ -32,10 +32,13 @@ public class MainActivity extends Activity{
   addBtn("3x",v->{rearId=wideId;zoom=3f;restart();});
   addBtn("小窗",v->{pipOn=!pipOn;restart();});
   addBtn("交換",v->{swapped=!swapped;restart();});
-  addBtn("串流金鑰",v->keyDialog());
+  loginBtn=addBtn(yt.loggedIn()?"已登入YouTube":"登入YouTube",v->{try{yt.login(this);}catch(Exception e){setStatus("登入失敗："+e.getMessage());}});
+  addBtn("標題簡介",v->metaDialog());
+  visBtn=addBtn(privacy.equals("public")?"公開":"不公開",v->{privacy=privacy.equals("public")?"unlisted":"public";prefs.edit().putString("privacy",privacy).apply();visBtn.setText(privacy.equals("public")?"公開":"不公開");});
+  addBtn("金鑰(後備)",v->keyDialog());
   liveBtn=addBtn("開始直播",v->{if(live)stopLive();else startLive();});
   root.addView(bar,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-  setContentView(root);manager=(CameraManager)getSystemService(CAMERA_SERVICE);detect();
+  setContentView(root);handleAuth(getIntent());manager=(CameraManager)getSystemService(CAMERA_SERVICE);detect();
   List<String> need=new ArrayList<>();
   if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)need.add(Manifest.permission.CAMERA);
   if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)need.add(Manifest.permission.RECORD_AUDIO);
@@ -44,6 +47,22 @@ public class MainActivity extends Activity{
  Button addBtn(String t,View.OnClickListener l){Button btn=new Button(this);btn.setText(t);btn.setTextSize(15);
   btn.setOnClickListener(l);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(4,0,4,0);
   bar.addView(btn,p);return btn;}
+ protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleAuth(i);}
+ void handleAuth(Intent i){if(i==null||i.getData()==null)return;
+  new Thread(()->{try{if(yt.handleRedirect(i.getData())){setStatus("開工啦｜YouTube 登入成功");
+   ui.post(()->loginBtn.setText("已登入YouTube"));}}catch(Exception e){setStatus("登入失敗："+e.getMessage());}}).start();}
+ static final String DEF_TITLE="開工啦！香港街景的士直播 | Let's Go! Hong Kong Taxi Street View LIVE";
+ static final String DEF_DESC="🚕 開工啦！跟住天然一齊坐的士遊香港！\n香港街景實時直播：大街小巷、霓虹燈、海港夜景，全部第一身視角。\n無論你係香港人懷緬家鄉，定係外國朋友想睇真實香港，歡迎入嚟一齊吹水！\n\n🚕 Let's go! Ride along with Tim Yin in a Hong Kong taxi!\nLive street view of Hong Kong in real time — busy streets, neon lights, harbour views, all from the driver's seat.\nWhether you're from Hong Kong missing home, or curious about the real Hong Kong, come join the ride and chat!\n\n📍 香港 Hong Kong\n🚖 大黃蜂的士 Bumblebee Taxi\n💬 歡迎留言講你想去邊區！Tell me where you'd like to go!\n\n#HongKong #香港 #的士 #Taxi #StreetView #街景 #直播 #Live #HongKongTaxi #POV";
+ static final String DEF_TAGS="香港直播, 香港街景, 的士直播, 香港的士, 街景直播, 香港夜景, Hong Kong live, Hong Kong street view, Hong Kong taxi, taxi driver POV, Hong Kong streets, Hong Kong night, live stream Hong Kong, taxi live, Hong Kong tour, virtual tour Hong Kong";
+ void metaDialog(){LinearLayout lay=new LinearLayout(this);lay.setOrientation(LinearLayout.VERTICAL);
+  EditText t=new EditText(this);t.setHint("標題");t.setText(prefs.getString("yt_title",DEF_TITLE));lay.addView(t);
+  EditText d=new EditText(this);d.setHint("簡介/內容");d.setMinLines(4);d.setText(prefs.getString("yt_desc",DEF_DESC));lay.addView(d);
+  EditText g=new EditText(this);g.setHint("標籤（逗號分隔）");g.setText(prefs.getString("yt_tags",DEF_TAGS));lay.addView(g);
+  ScrollView sv=new ScrollView(this);sv.addView(lay);
+  new AlertDialog.Builder(this).setTitle("直播標題・簡介・標籤").setView(sv)
+   .setPositiveButton("儲存",(x,w)->{prefs.edit().putString("yt_title",t.getText().toString())
+    .putString("yt_desc",d.getText().toString()).putString("yt_tags",g.getText().toString()).apply();
+    setStatus("開工啦｜標題簡介已儲存");}).setNegativeButton("取消",null).show();}
  public void onRequestPermissionsResult(int r,String[]p,int[]g){startThread();}
  void detect(){try{List<String[]> rear=new ArrayList<>();boolean frontSet=false;
   for(String id:manager.getCameraIdList()){CameraCharacteristics c=manager.getCameraCharacteristics(id);
@@ -106,13 +125,18 @@ public class MainActivity extends Activity{
 
  // ---------- Live ----------
  void startLive(){String key=prefs.getString("ytkey","");
-  if(key.isEmpty()){keyDialog();setStatus("開工啦｜請先輸入串流金鑰");return;}
+  if(!yt.loggedIn()&&key.isEmpty()){try{yt.login(this);}catch(Exception e){}
+   setStatus("開工啦｜請先登入 YouTube（或用金鑰後備）");return;}
   if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},2);return;}
   live=true;bytesSent=0;liveStart=System.currentTimeMillis();
   ui.post(()->liveBtn.setText("停止直播"));setStatus("開工啦｜連接 YouTube 中…");
   new Thread(()->{try{
-   rtmp=new Rtmp();rtmp.connect(key);
+   String useKey=key;
+   if(yt.loggedIn()){setStatus("開工啦｜建立 YouTube 直播中…");
+    String[] ing=yt.createLive(prefs.getString("yt_title",DEF_TITLE),prefs.getString("yt_desc",DEF_DESC),
+     prefs.getString("yt_tags",DEF_TAGS),privacy);useKey=ing[1];}
+   rtmp=new Rtmp();rtmp.connect(useKey);
    setupEncoders();renderer.startEncode(venc.createInputSurface());
    venc.start();aenc.start();startMic();
    vThread=new Thread(this::videoLoop);vThread.start();
@@ -186,7 +210,7 @@ public class MainActivity extends Activity{
   try{if(venc!=null){venc.stop();venc.release();venc=null;}}catch(Exception e){}
   try{if(aenc!=null){aenc.stop();aenc.release();aenc=null;}}catch(Exception e){}
   try{if(rtmp!=null){rtmp.close();rtmp=null;}}catch(Exception e){}
-  setStatus("開工啦｜直播已停止");}
+  setStatus("開工啦｜直播已停止");new Thread(()->yt.stopLiveApi()).start();}
  protected void onDestroy(){stopLive();for(CameraDevice d:devices)d.close();
   if(thread!=null)thread.quitSafely();super.onDestroy();}
 
