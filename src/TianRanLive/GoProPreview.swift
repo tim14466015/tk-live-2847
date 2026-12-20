@@ -264,8 +264,8 @@ final class GoProPreviewManager: NSObject, ObservableObject {
         var flags = VTDecodeInfoFlags()
         VTDecompressionSessionDecodeFrame(
             decompression, sampleBuffer: sampleBuffer,
-            flags: [._EnableAsynchronousDecompression],
-            infoFlagsOut: &flags)
+            flags: [.enableAsynchronousDecompression],
+            frameRefcon: nil, infoFlagsOut: &flags)
     }
 
     private func makeDecoder(sps: Data, pps: Data) {
