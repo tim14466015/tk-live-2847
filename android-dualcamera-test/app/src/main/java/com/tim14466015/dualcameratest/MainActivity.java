@@ -4,8 +4,11 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.*;
+import android.hardware.camera2.params.StreamConfigurationMap;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -14,7 +17,6 @@ import android.util.Size;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.TextureView;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -27,9 +29,12 @@ public class MainActivity extends Activity {
     private HandlerThread thread;
     private Handler handler;
     private final List<CameraDevice> devices = new ArrayList<>();
-    private boolean rearOk = false, frontOk = false;
+    private boolean rearOk = false, frontOk = false, verdictShown = false;
     private String rearId, frontId;
-    private StringBuilder report = new StringBuilder();
+    private final StringBuilder report = new StringBuilder();
+    // per-view preview state for transform recomputation
+    private Size rearSize, frontSize;
+    private int rearSensor = 90, frontSensor = 270;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -38,7 +43,8 @@ public class MainActivity extends Activity {
         rearView = new TextureView(this);
         root.addView(rearView, new FrameLayout.LayoutParams(-1, -1));
         frontView = new TextureView(this);
-        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(480, 360, Gravity.TOP | Gravity.END);
+        // 16:9 PiP to match preview aspect, no stretch
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(512, 288, Gravity.TOP | Gravity.END);
         fp.setMargins(0, 24, 24, 0);
         root.addView(frontView, fp);
         info = new TextView(this);
@@ -46,8 +52,7 @@ public class MainActivity extends Activity {
         info.setBackgroundColor(0xAA000000);
         info.setTextSize(15);
         info.setPadding(24, 16, 24, 16);
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
-        root.addView(info, ip);
+        root.addView(info, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
         setContentView(root);
         manager = (CameraManager) getSystemService(CAMERA_SERVICE);
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -61,12 +66,12 @@ public class MainActivity extends Activity {
     }
 
     private void log(String s) {
-        report.append(s).append("\n");
-        runOnUiThread(() -> info.setText(report.toString().trim()));
+        synchronized (report) { report.append(s).append("\n"); }
+        runOnUiThread(() -> { synchronized (report) { info.setText(report.toString().trim()); } });
     }
 
     private void verdict() {
-        if (rearOk && frontOk) log("✅ 成功：前後鏡頭同時出畫面！");
+        if (rearOk && frontOk && !verdictShown) { verdictShown = true; log("✅ 成功：前後鏡頭同時出畫面！"); }
     }
 
     private void start() {
@@ -97,24 +102,86 @@ public class MainActivity extends Activity {
     }
 
     private void openWhenReady(TextureView view, String id, boolean isRear) {
-        if (view.isAvailable()) openCamera(view, id, isRear);
-        else view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+        view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             public void onSurfaceTextureAvailable(SurfaceTexture s, int w, int h) { openCamera(view, id, isRear); }
-            public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {}
+            public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {
+                Size sz = isRear ? rearSize : frontSize;
+                if (sz != null) configureTransform(view, sz, isRear ? rearSensor : frontSensor, isRear);
+            }
             public boolean onSurfaceTextureDestroyed(SurfaceTexture s) { return true; }
             public void onSurfaceTextureUpdated(SurfaceTexture s) {}
         });
+        if (view.isAvailable()) openCamera(view, id, isRear);
+    }
+
+    /** Pick preview size whose aspect best matches the view (accounting display rotation), capped 1920 wide. */
+    private Size choosePreviewSize(CameraCharacteristics c, int viewW, int viewH) {
+        StreamConfigurationMap map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        Size[] sizes = map == null ? null : map.getOutputSizes(SurfaceTexture.class);
+        if (sizes == null || sizes.length == 0) return new Size(1280, 720);
+        int rotation = getWindowManager().getDefaultDisplay().getRotation();
+        boolean swapped = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270;
+        // preview sizes are in sensor coordinates (landscape); view is landscape too.
+        double targetAspect = (double) Math.max(viewW, viewH) / Math.min(viewW, viewH);
+        Size best = null; double bestScore = Double.MAX_VALUE;
+        for (Size s : sizes) {
+            if (s.getWidth() > 1920 || s.getHeight() > 1080) continue;
+            double aspect = (double) s.getWidth() / s.getHeight();
+            double score = Math.abs(aspect - targetAspect) * 1000
+                    + Math.abs(s.getWidth() - 1280) / 1000.0; // prefer ~720p for dual-stream headroom
+            if (score < bestScore) { bestScore = score; best = s; }
+        }
+        return best != null ? best : sizes[0];
+    }
+
+    /**
+     * Center-crop fill without stretch. Canonical Camera2Basic transform:
+     * bufferRect swapped for 90/270 display rotation, uniform scale to fill
+     * (crop overflow, never stretch), rotate upright. Sensor orientation
+     * logged for diagnosis; S10e rear 90 / front 270 both take this path.
+     */
+    private void configureTransform(TextureView view, Size preview, int sensorOrientation, boolean isRear) {
+        int viewW = view.getWidth(), viewH = view.getHeight();
+        if (viewW == 0 || viewH == 0) return;
+        int rotation = getWindowManager().getDefaultDisplay().getRotation();
+        Matrix matrix = new Matrix();
+        RectF viewRect = new RectF(0, 0, viewW, viewH);
+        float cx = viewRect.centerX(), cy = viewRect.centerY();
+        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+            RectF bufferRect = new RectF(0, 0, preview.getHeight(), preview.getWidth());
+            bufferRect.offset(cx - bufferRect.centerX(), cy - bufferRect.centerY());
+            matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL);
+            float scale = Math.max((float) viewH / preview.getHeight(),
+                                   (float) viewW / preview.getWidth());
+            matrix.postScale(scale, scale, cx, cy);
+            matrix.postRotate(90 * (rotation - 2), cx, cy);
+        } else if (rotation == Surface.ROTATION_180) {
+            matrix.postRotate(180, cx, cy);
+        }
+        if (!isRear) matrix.postScale(-1, 1, cx, cy); // front mirror, selfie-style
+        runOnUiThread(() -> view.setTransform(matrix));
     }
 
     private void openCamera(TextureView view, String id, boolean isRear) {
         try {
             if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return;
+            CameraCharacteristics chars = manager.getCameraCharacteristics(id);
+            Integer so = chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
+            int sensor = so == null ? (isRear ? 90 : 270) : so;
+            Size preview = choosePreviewSize(chars,
+                    view.getWidth() > 0 ? view.getWidth() : 1280,
+                    view.getHeight() > 0 ? view.getHeight() : 720);
+            if (isRear) { rearSize = preview; rearSensor = sensor; }
+            else { frontSize = preview; frontSensor = sensor; }
+            log((isRear ? "後置" : "前置") + "預覽：" + preview.getWidth() + "×" + preview.getHeight()
+                    + "，感應器方向 " + sensor + "°");
             manager.openCamera(id, new CameraDevice.StateCallback() {
                 public void onOpened(CameraDevice cam) {
                     devices.add(cam);
                     try {
                         SurfaceTexture st = view.getSurfaceTexture();
-                        st.setDefaultBufferSize(1280, 720);
+                        st.setDefaultBufferSize(preview.getWidth(), preview.getHeight());
+                        configureTransform(view, preview, sensor, isRear);
                         Surface surface = new Surface(st);
                         cam.createCaptureSession(Collections.singletonList(surface),
                             new CameraCaptureSession.StateCallback() {
