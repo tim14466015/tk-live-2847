@@ -157,7 +157,7 @@ struct ContentView: View {
                         // 預覽框比例要同小窗方向一致：PiP 窗形跟源頭 view 比例走，
                         // 全闊矮框會令直式小窗右邊留黑、橫式變21:9。
                         CameraPreviewView(manager: camera)
-                            .frame(width: (settings.pipOrientation ?? .portrait) == .landscape ? 240 : 135,
+                            .frame(width: (settings.pipOrientation ?? .portrait) == .landscape ? 240 : 144,
                                    height: (settings.pipOrientation ?? .portrait) == .landscape ? 135 : 180)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .frame(maxWidth: .infinity)

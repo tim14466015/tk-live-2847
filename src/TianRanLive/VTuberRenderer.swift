@@ -21,7 +21,7 @@ final class VTuberRenderer {
     /// 小窗方向：橫式小窗用 480×360 畫布，文太先會跟住橫，唔會直圖塞入橫窗留黑邊。
     var landscape = false { didSet { if landscape != oldValue { warpCache = [:] } } }
     private var width: Int { landscape ? 480 : 360 }
-    private var height: Int { landscape ? 360 : 480 }
+    private var height: Int { landscape ? 360 : 450 }
     private let closedImage: UIImage? = VTuberRenderer.load("vtuber-closed")
     private let openImage: UIImage? = VTuberRenderer.load("vtuber-open")
     private let baseImage: UIImage? = VTuberRenderer.load("vtuber-base")
@@ -51,6 +51,12 @@ final class VTuberRenderer {
         // 兩邊空位用深色車廂色填，唔留死黑。
         ctx.setFillColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 1)
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        // 橫窗：先鋪車廂背景填滿兩邊，文太全身置中，唔留黑邊。
+        if width > height, let cabin = VTuberRenderer.load("vtuber-cabin")?.cgImage {
+            let cs = max(CGFloat(width) / CGFloat(cabin.width), CGFloat(height) / CGFloat(cabin.height))
+            let cw = CGFloat(cabin.width) * cs, ch = CGFloat(cabin.height) * cs
+            ctx.draw(cabin, in: CGRect(x: (CGFloat(width) - cw) / 2, y: (CGFloat(height) - ch) / 2, width: cw, height: ch))
+        }
         let scale = width > height
             ? CGFloat(height) / CGFloat(cg.height)
             : max(CGFloat(width) / CGFloat(cg.width), CGFloat(height) / CGFloat(cg.height))
@@ -173,6 +179,11 @@ final class VTuberRenderer {
             // 背景：黃底（同品牌一致），進階版加漸變光暈
             UIColor(red: 0.08, green: 0.08, blue: 0.11, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
+            if size.width > size.height, let cabin = VTuberRenderer.load("vtuber-cabin") {
+                let cs = max(size.width / cabin.size.width, size.height / cabin.size.height)
+                let cw = cabin.size.width * cs, ch = cabin.size.height * cs
+                cabin.draw(in: CGRect(x: (size.width - cw) / 2, y: (size.height - ch) / 2, width: cw, height: ch))
+            }
             // 角色動作（v0.4.9 暫時版）：成個上半身輕搖，唔分開擰頭，
             // 避免頭層切口令條頸斷開。分層圖重畫好先恢復獨立擰頭。
             func clamp(_ v: CGFloat, _ limit: CGFloat) -> CGFloat { max(-limit, min(limit, v)) }
