@@ -223,18 +223,14 @@ struct ContentView: View {
                 }
 
                 Section("GoPro HERO7 預覽") {
-                    TextField("GoPro Wi-Fi 名 (SSID)", text: $goproSSID)
+                    Text("先去 iPhone 設定連 GoPro Wi-Fi，再返嚟開預覽。")
                         .autocorrectionDisabled()
                     SecureField("GoPro Wi-Fi 密碼", text: $goproPassword)
                     Button { gopro.wakeViaBluetooth() } label: {
                         Label("藍牙喚醒 GoPro", systemImage: "antenna.radiowaves.left.and.right")
                     }
                     Button {
-                        if !goproSSID.isEmpty && !goproPassword.isEmpty {
-                            gopro.joinWiFi(ssid: goproSSID, password: goproPassword)
-                        } else {
-                            gopro.startPreview()
-                        }
+gopro.startPreview()
                         showGoPro = true
                     } label: {
                         Label("開 GoPro 預覽（橫式主畫面）", systemImage: "video.fill")

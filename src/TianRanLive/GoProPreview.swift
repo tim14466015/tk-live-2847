@@ -2,7 +2,6 @@ import AVFoundation
 import CoreBluetooth
 import Foundation
 import Network
-import NetworkExtension
 import SwiftUI
 import VideoToolbox
 
@@ -44,23 +43,6 @@ final class GoProPreviewManager: NSObject, ObservableObject {
     func wakeViaBluetooth() {
         status = "藍牙搜尋 GoPro 中…"
         central = CBCentralManager(delegate: self, queue: nil)
-    }
-
-    /// 用 NEHotspotConfiguration 加入 GoPro Wi-Fi（用戶輸入 SSID/密碼）。
-    func joinWiFi(ssid: String, password: String) {
-        let config = NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
-        config.joinOnce = false
-        NEHotspotConfigurationManager.shared.apply(config) { [weak self] error in
-            DispatchQueue.main.async {
-                if let error = error as NSError?,
-                   error.code != NEHotspotConfigurationError.alreadyAssociated.rawValue {
-                    self?.status = "加入 GoPro Wi-Fi 失敗：\(error.localizedDescription)（可去設定手動連）"
-                } else {
-                    self?.status = "已連 GoPro Wi-Fi，開預覽中…"
-                    self?.startPreview()
-                }
-            }
-        }
     }
 
     /// 開預覽：盡推畫質——先試高碼率/高解像設定，再 restart gpStream。
@@ -282,26 +264,23 @@ final class GoProPreviewManager: NSObject, ObservableObject {
         var flags = VTDecodeInfoFlags()
         VTDecompressionSessionDecodeFrame(
             decompression, sampleBuffer: sampleBuffer,
-            flags: [.enableAsynchronousDecompression],
+            flags: [._EnableAsynchronousDecompression],
             infoFlagsOut: &flags)
     }
 
     private func makeDecoder(sps: Data, pps: Data) {
-        let paramSets: [Data] = [sps, pps]
         var format: CMVideoFormatDescription?
-        let status = paramSets.withUnsafeBufferPointer { _ in
-            sps.withUnsafeBytes { spsRaw in
-                pps.withUnsafeBytes { ppsRaw in
-                    let pointers: [UnsafePointer<UInt8>] = [
-                        spsRaw.bindMemory(to: UInt8.self).baseAddress!,
-                        ppsRaw.bindMemory(to: UInt8.self).baseAddress!
-                    ]
-                    let sizes = [sps.count, pps.count]
-                    return CMVideoFormatDescriptionCreateFromH264ParameterSets(
-                        allocator: kCFAllocatorDefault, parameterSetCount: 2,
-                        parameterSetPointers: pointers, parameterSetSizes: sizes,
-                        nalUnitHeaderLength: 4, formatDescriptionOut: &format)
-                }
+        let status: OSStatus = sps.withUnsafeBytes { spsRaw in
+            pps.withUnsafeBytes { ppsRaw in
+                let pointers: [UnsafePointer<UInt8>] = [
+                    spsRaw.bindMemory(to: UInt8.self).baseAddress!,
+                    ppsRaw.bindMemory(to: UInt8.self).baseAddress!
+                ]
+                let sizes = [sps.count, pps.count]
+                return CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                    allocator: kCFAllocatorDefault, parameterSetCount: 2,
+                    parameterSetPointers: pointers, parameterSetSizes: sizes,
+                    nalUnitHeaderLength: 4, formatDescriptionOut: &format)
             }
         }
         guard status == noErr, let format else { return }
