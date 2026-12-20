@@ -282,7 +282,7 @@ final class GoProPreviewManager: NSObject, ObservableObject {
         var flags = VTDecodeInfoFlags()
         VTDecompressionSessionDecodeFrame(
             decompression, sampleBuffer: sampleBuffer,
-            flags: [._EnableAsynchronousDecompression],
+            flags: [.enableAsynchronousDecompression],
             infoFlagsOut: &flags)
     }
 
