@@ -25,6 +25,10 @@ struct ContentView: View {
     @State private var privacy = YouTubePrivacy.unlisted
     @StateObject private var youtube = YouTubeAccountService()
     @StateObject private var camera = CameraPiPManager()
+    @StateObject private var gopro = GoProPreviewManager()
+    @State private var showGoPro = false
+    @AppStorage("goproSSID") private var goproSSID = ""
+    @AppStorage("goproPassword") private var goproPassword = ""
     @State private var liveState = "未準備"
     @State private var isPreparing = false
     @State private var prepareError: String?
@@ -130,22 +134,7 @@ struct ContentView: View {
 
                     Toggle("鏡頭小畫面", isOn: $settings.cameraOverlayEnabled)
 
-                    Toggle("動作捕捉：面部追蹤", isOn: $camera.motionCapture.faceEnabled)
-                        .onChange(of: camera.motionCapture.faceEnabled) { _, enabled in
-                            // 面部追蹤同真人鏡頭搶同一支前鏡頭，開追蹤自動切 VTuber。
-                            if enabled, camera.vtuberMode == .real {
-                                camera.vtuberMode = .simple
-                            }
-                        }
-                    Toggle("動作捕捉：聲音開口", isOn: $camera.motionCapture.voiceEnabled)
-                    Toggle("動作捕捉：轉彎感應", isOn: $camera.motionCapture.gyroEnabled)
-                    Toggle("動作捕捉：手部追蹤", isOn: $camera.motionCapture.handEnabled)
-                        .onChange(of: camera.motionCapture.handEnabled) { _, enabled in
-                            if enabled {
-                                camera.motionCapture.faceEnabled = true
-                                if camera.vtuberMode == .real { camera.vtuberMode = .simple }
-                            }
-                        }
+                    Toggle("口部追蹤：聲音開口", isOn: $camera.motionCapture.voiceEnabled)
 
                     Picker("小窗模式", selection: $camera.vtuberMode) {
                         ForEach(VTuberMode.allCases) { mode in
@@ -233,6 +222,31 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("GoPro HERO7 預覽") {
+                    TextField("GoPro Wi-Fi 名 (SSID)", text: $goproSSID)
+                        .autocorrectionDisabled()
+                    SecureField("GoPro Wi-Fi 密碼", text: $goproPassword)
+                    Button { gopro.wakeViaBluetooth() } label: {
+                        Label("藍牙喚醒 GoPro", systemImage: "antenna.radiowaves.left.and.right")
+                    }
+                    Button {
+                        if !goproSSID.isEmpty && !goproPassword.isEmpty {
+                            gopro.joinWiFi(ssid: goproSSID, password: goproPassword)
+                        } else {
+                            gopro.startPreview()
+                        }
+                        showGoPro = true
+                    } label: {
+                        Label("開 GoPro 預覽（橫式主畫面）", systemImage: "video.fill")
+                    }
+                    Text(gopro.status).font(.footnote).foregroundStyle(.secondary)
+                    if !gopro.streamInfo.isEmpty {
+                        Text(gopro.streamInfo).font(.footnote).foregroundStyle(.green)
+                    }
+                    Text("唔使開 GoPro App。手機連 GoPro Wi-Fi 後冇互聯網，直播推流靠流動數據：請開流動數據同「Wi-Fi 輔助」。預覽畫質已盡推，實際解像/碼率會顯示喺上面。開預覽前先彈出文太小窗，預覽全屏橫式，文太疊喺上面入直播。")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+
                 Section("開始直播") {
                     LabeledContent("狀態", value: liveState)
                     if let prepareError {
@@ -264,6 +278,20 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("Live King")
+            .fullScreenCover(isPresented: $showGoPro) {
+                ZStack(alignment: .topTrailing) {
+                    GoProPreviewView(manager: gopro).ignoresSafeArea()
+                    VStack(alignment: .trailing, spacing: 8) {
+                        Button("關閉預覽") { gopro.stop(); showGoPro = false }
+                            .padding(10).background(.black.opacity(0.55), in: Capsule())
+                            .foregroundStyle(.white)
+                        Text(gopro.streamInfo)
+                            .font(.caption).padding(6)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .foregroundStyle(.white)
+                    }.padding()
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 muteBar
             }

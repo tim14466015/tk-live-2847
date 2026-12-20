@@ -26,7 +26,7 @@ final class CameraPiPManager: NSObject, ObservableObject {
             if vtuberMode != .real { applyVTuberMode() }
         }
     }
-    /// 小窗模式：真人鏡頭 / VTuber 2D 簡單版 / VTuber 2D 進階版，用戶手動揀。
+    /// 小窗模式：真人鏡頭 / VTuber 左手版 / VTuber 右手版，用戶手動揀。
     @Published var vtuberMode: VTuberMode = .real {
         didSet { applyVTuberMode() }
     }
@@ -51,6 +51,8 @@ final class CameraPiPManager: NSObject, ObservableObject {
             sessionQueue.async { [session] in
                 if session.isRunning { session.stopRunning() }
             }
+            // VTuber 淨係口部追蹤：入 VTuber 自動開聲音開口。
+            if !motionCapture.voiceEnabled { motionCapture.voiceEnabled = true }
             vtuberRenderer.capture = motionCapture
             vtuberRenderer.landscape = streamOrientation == .landscape
             vtuberRenderer.start(mode: vtuberMode,

@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.5.8"
-    CURRENT_PROJECT_VERSION: "32"
+    MARKETING_VERSION: "0.6.0"
+    CURRENT_PROJECT_VERSION: "34"
 packages:
   HaishinKit:
     url: https://github.com/HaishinKit/HaishinKit.swift
@@ -27,6 +27,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: Live King 會用前置或後置鏡頭顯示直播小畫面。
         NSMicrophoneUsageDescription: Live King 會用咪高峰收錄你的聲音作直播。
+        NSBluetoothAlwaysUsageDescription: Live King 用藍牙喚醒同連接 GoPro。
+        NSLocalNetworkUsageDescription: Live King 連去 GoPro Wi-Fi 拎預覽畫面。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         UILaunchStoryboardName: ""
         CFBundleURLTypes:
           - CFBundleURLName: com.tim14466015.tianranlive.oauth
